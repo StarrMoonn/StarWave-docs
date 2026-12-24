@@ -1085,10 +1085,9 @@ def check_agent_intro(page, base, output):
         assert page.locator('.hero .secondary').inner_text().startswith('探索界面')
         assert page.locator('.hero .secondary').get_attribute('href') == '#workspace'
         assert page.locator('.hero .eyebrow span, .workspace-heading .demo-pill, .stage-caption span:nth-child(2)').count() == 0
-        assert page.locator('#start .release-note p').count() == 1
-        assert '客户端即将推出，安装包尚未发布' not in page.locator('#start').inner_text()
-        assert '非实测结果' not in page.locator('#start .release-note').inner_text()
-        assert page.locator('#start .release-note a').get_attribute('href') == downloads['windows']['release_url']
+        assert page.locator('#start .download-details').count() == 2
+        assert page.locator('#start .install-info:visible').count() == 0
+        assert page.locator('#start .package-meta:visible').count() == 1
         page.locator('.hero a[href="#start"]').click()
         assert urlsplit(page.url).fragment == 'start'
         page.screenshot(path=str(output / f'agent-intro-{width}.png'), full_page=True)
@@ -1142,17 +1141,27 @@ def check_agent_intro(page, base, output):
             assert download['url'].startswith('https://github.com/StarrMoonn/StarWave-docs/releases/download/')
             assert download['checksum_url'] == download['url'] + '.sha256'
             assert panel.locator('a[href*="/releases/tag/"]').get_attribute('href') == download['release_url']
-            text = panel.inner_text()
-            assert download['version'] in text and f'{platform.title()} x64' in text
-            assert f"{download['size_bytes'] / 1000000:.1f} MB" in text
+            meta = panel.locator('.package-meta').inner_text()
+            assert download['version'] in meta and 'x64' in meta
+            assert f"{download['size_bytes'] / 1000000:.1f} MB" in meta
+            assert platform.title() in panel.locator('h3').inner_text()
+            assert f'{platform.title()} x64' in link.get_attribute('aria-label')
+            instructions = panel.locator('.install-info')
+            summary = panel.locator('summary')
+            assert instructions.is_hidden()
+            summary.focus()
+            page.keyboard.press('Enter')
+            assert instructions.is_visible()
+            text = instructions.inner_text()
             assert '已有 StarWave Hub' in text and '--demo' in text and '未签名' in text
             if platform == 'windows':
                 assert 'SmartScreen' in text and 'StarWave-Rust.exe' in text
             else:
                 assert f"glibc {download['minimum_glibc']}" in text and './StarWave-Rust' in text
             assert panel.locator('a[href$=".sha256"]').get_attribute('href') == download['checksum_url']
-            panel.locator('.checksum-details summary').click()
-            assert panel.locator('.checksum-details code').inner_text() == download['sha256']
+            assert instructions.locator('.digest').inner_text() == download['sha256']
+            summary.click()
+            assert instructions.is_hidden()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         else:
             assert page.locator(f'#panel-{platform} button').is_disabled()
@@ -1184,6 +1193,10 @@ def check_agent_intro(page, base, output):
     for platform in ('windows', 'linux'):
         link = plain.locator(f'#panel-{platform} a.download-button')
         assert link.is_visible() and link.get_attribute('href') == downloads[platform]['url']
+        panel = plain.locator(f'#panel-{platform}')
+        panel.locator('summary').click()
+        assert panel.locator('.digest').is_visible()
+        assert panel.locator('.digest').inner_text() == downloads[platform]['sha256']
     assert plain.evaluate('document.documentElement.scrollWidth <= innerWidth')
     plain.locator('#tab-linux').click()
     assert urlsplit(plain.url).fragment == 'panel-linux'
@@ -1210,8 +1223,11 @@ def check_workspace(page, base, locale, output):
     query.fill('scalar')
     first = results.first
     target = unquote(first.get_attribute('href')[1:])
+    destination = first.evaluate('link => link.href')
     first.focus()
     page.keyboard.press('Enter')
+    # Chrome can dispatch the fragment navigation after the key event returns.
+    page.wait_for_url(destination)
     assert unquote(urlsplit(page.url).fragment) == target
     assert page.locator(f'[id="{target}"]').is_visible()
     page.go_back()
