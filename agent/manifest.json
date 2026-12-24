@@ -1,42 +1,51 @@
 {
-  "scope": "Public introduction, illustrative client UI, and links to the reviewed Windows x64 0.1.6 preview binary release. Linux and iOS clients are not released. Private implementation and configuration excluded.",
+  "scope": "Public introduction with synthetic demo screenshots of StarWave Desktop 0.5.0, illustrative mobile previews, and public Windows and Linux x64 portable release links. No private implementation or configuration.",
   "sha256": {
     "assets/favicon.svg": "5086825616f0c8073c7e0ba6b55652e42f8f3e60cb2052cf9324c3bea11c748b",
-    "assets/gallery/desktop-comparison.svg": "21cead680bcb49b65878522dc773a062399c1bec5b7138a6748a930990256451",
-    "assets/gallery/desktop-logs.svg": "a0cc28a75a4667d717c4dbcf44e325531645dd602c5b7d5d8600e2191fd0b8a4",
-    "assets/gallery/desktop-projects.svg": "07f0badfc634930e45d72e294fa3ad2c8645558474d94fce7ea66a70f98d3bbe",
+    "assets/gallery/desktop-comparison.png": "008f31153cd8a05af8e76d9539e6f0408929c65ff99c50d0b1c2c459080f2569",
+    "assets/gallery/desktop-logs.png": "b0158073c7d6daddd423d1b2b1c719add3868c0cb6e61c39c4d53202a5e0e603",
+    "assets/gallery/desktop-profile.png": "2c46080702dbda77ef5b136fbcea068faf6adf57900e889e11c80000ac6c3274",
+    "assets/gallery/desktop-projects.png": "25840191883f7ab3e877e3614eb1ac919273df4a3c850a3627a6ee51474f5d67",
     "assets/gallery/mobile-connections.svg": "71611763de3f7eb526e360df8c626b3a126744121e3eb6f0d5d1d6a427fd959d",
     "assets/gallery/mobile-receipt.svg": "e1aaf9a6c9fcc04d50194a8bd9a5b8e921259d08103989719e74cf0fc9eaa745",
     "assets/gallery/mobile-tasks.svg": "20cdbb830731f16c37420acc147a9ee262f16404c4c437bb0bcf12145788300f",
     "assets/icon.svg": "c16c30bd242365649db97301e58ca05c0096f440e968a77942e7e0396447dc15",
     "assets/page-qr.svg": "5bd7b80172bd0d6840d69e78288be3b0519003e2b6746c44237df9abcda8d002",
-    "index.html": "df08a84dd9fba84943051049b38e722da8cddde6918ccb7b1788c754cf045c25",
+    "index.html": "4dccf78f74a27cebc3fb21aa8082504fe859f147100da28e7b194b833a5ea00e",
     "script.js": "6095ec0791b2b6669480f3b94d41a94b10561c3cf1aef18f7e4ca30da4324b61",
     "style.css": "3e332bc28965b1329642d5fd27cab529d12338535dfb05530e5672a9c7a0ea5f"
   },
   "downloads": {
     "windows": {
-      "version": "0.1.6",
+      "released": true,
+      "version": "0.5.0",
       "channel": "preview",
       "architecture": "x64",
       "format": "portable-zip",
-      "url": "https://github.com/StarrMoonn/StarWave-docs/releases/download/agent-windows-v0.1.6-preview.1/StarWave-WPF-0.1.6-win-x64.zip",
-      "checksum_url": "https://github.com/StarrMoonn/StarWave-docs/releases/download/agent-windows-v0.1.6-preview.1/StarWave-WPF-0.1.6-win-x64.zip.sha256",
-      "release_url": "https://github.com/StarrMoonn/StarWave-docs/releases/tag/agent-windows-v0.1.6-preview.1",
-      "size_bytes": 62284350,
-      "sha256": "5bbbc74054a54b3471519c88c3392a2517c7f4824911cb6d428f02a30e8e1aa7",
-      "source_commit": "4cadfbf8c104e46c90344cb68dd451718c43c0cc",
+      "url": "https://github.com/StarrMoonn/StarWave-docs/releases/download/agent-desktop-v0.5.0-preview.1/StarWave-Desktop-0.5.0-windows-x64.zip",
+      "checksum_url": "https://github.com/StarrMoonn/StarWave-docs/releases/download/agent-desktop-v0.5.0-preview.1/StarWave-Desktop-0.5.0-windows-x64.zip.sha256",
+      "release_url": "https://github.com/StarrMoonn/StarWave-docs/releases/tag/agent-desktop-v0.5.0-preview.1",
+      "size_bytes": 19310600,
+      "sha256": "f428882674acaacf630e665504892cd7dcbb3a20476688fc10584fb784aa1cbc",
       "requires_existing_hub": true,
-      "code_signed": false,
-      "feature_requirements": {
-        "project_rename": {
-          "hub_tool": "rename_project",
-          "introduced_in_branch_hub_version": "0.14.7"
-        }
-      }
+      "offline_demo": true,
+      "code_signed": false
     },
     "linux": {
-      "released": false
+      "released": true,
+      "version": "0.5.0",
+      "channel": "preview",
+      "architecture": "x64",
+      "format": "portable-tar.gz",
+      "url": "https://github.com/StarrMoonn/StarWave-docs/releases/download/agent-desktop-v0.5.0-preview.1/StarWave-Desktop-0.5.0-linux-x64.tar.gz",
+      "checksum_url": "https://github.com/StarrMoonn/StarWave-docs/releases/download/agent-desktop-v0.5.0-preview.1/StarWave-Desktop-0.5.0-linux-x64.tar.gz.sha256",
+      "release_url": "https://github.com/StarrMoonn/StarWave-docs/releases/tag/agent-desktop-v0.5.0-preview.1",
+      "size_bytes": 34466656,
+      "sha256": "840a77e437082383ad562677f5a80806e2ea90f016dc637ff6d98bd927b13f9a",
+      "requires_existing_hub": true,
+      "offline_demo": true,
+      "code_signed": false,
+      "minimum_glibc": "2.35"
     },
     "ios": {
       "released": false

@@ -4,13 +4,21 @@ Requires a running candidate; does not start a server.
 from pathlib import Path
 import argparse
 import re
+import struct
 import xml.etree.ElementTree as ET
 from playwright.sync_api import sync_playwright, expect
 ROOT = Path(__file__).resolve().parents[1]
 
 def run(url, browser_path=None, browser_channel='chromium'):
-    assets = sorted((ROOT / 'agent/assets/gallery').glob('*.svg'))
-    assert len(assets) == 6
+    gallery = ROOT / 'agent/assets/gallery'
+    captures = sorted(gallery.glob('*.png'))
+    assert {p.stem for p in captures} == {'desktop-profile', 'desktop-projects', 'desktop-comparison', 'desktop-logs'}
+    for capture in captures:
+        with capture.open('rb') as stream:
+            header = stream.read(24)
+        assert header[:8] == b'\x89PNG\r\n\x1a\n' and struct.unpack('>II', header[16:24]) == (1440, 900)
+    assets = sorted(gallery.glob('*.svg'))
+    assert {p.stem for p in assets} == {'mobile-connections', 'mobile-receipt', 'mobile-tasks'}
     for path in assets:
         root = ET.parse(path).getroot()
         ids = [n.attrib['id'] for n in root.iter() if 'id' in n.attrib]
@@ -24,6 +32,10 @@ def run(url, browser_path=None, browser_channel='chromium'):
             errors=[]
             page.on('pageerror',lambda err: errors.append(str(err)))
             page.goto(url,wait_until='networkidle')
+            hero = page.locator('.hero-stage .desktop img')
+            assert hero.get_attribute('src') == 'assets/gallery/desktop-profile.png'
+            assert hero.evaluate('(img) => img.complete && img.naturalWidth === 1440 && img.naturalHeight === 900')
+            assert abs(hero.bounding_box()['width'] / hero.bounding_box()['height'] - 1.6) < 0.01
             mobile=page.locator('.mobile-gallery')
             assert page.locator('.phones>.phone-figure').count()==4
             assert mobile.locator('.gallery-panel:visible').count()==3
@@ -47,7 +59,10 @@ def run(url, browser_path=None, browser_channel='chromium'):
                 tabs.nth(i).click()
                 image=desktop.locator('.gallery-panel:visible img')
                 image.scroll_into_view_if_needed()
-                assert image.evaluate('(img)=>img.complete && img.naturalWidth>0')
+                panel = tabs.nth(i).get_attribute('href').lstrip('#')
+                assert image.get_attribute('src') == f'assets/gallery/{panel}.png'
+                image.evaluate('img => img.decode()')
+                assert image.evaluate('img => img.naturalWidth === 1440 && img.naturalHeight === 900')
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
             assert not errors,errors
             page.close()

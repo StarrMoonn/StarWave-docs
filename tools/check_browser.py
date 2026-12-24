@@ -1064,7 +1064,10 @@ def check_landing_page(page, base, output):
 
 def check_agent_intro(page, base, output):
     """Public binary links work without enabling the unreleased platforms."""
-    download = json.loads((PROJECT / "agent/manifest.json").read_text())["downloads"]["windows"]
+    downloads = json.loads((PROJECT / "agent/manifest.json").read_text())["downloads"]
+    assert downloads['windows']['released'] and downloads['linux']['released']
+    assert not downloads['ios']['released']
+    assert downloads['windows']['release_url'] == downloads['linux']['release_url']
     for width in (1440, 390, 320):
         page.set_viewport_size({'width': width, 'height': 900})
         page.goto(base + 'zh/index.html', wait_until='networkidle')
@@ -1075,15 +1078,17 @@ def check_agent_intro(page, base, output):
         assert page.locator('.phone').evaluate_all('phones => phones.every(phone => phone.querySelector(".phone-screen").getBoundingClientRect().bottom <= phone.querySelector(".phone-nav").getBoundingClientRect().top + 1)')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert page.locator('a[href^="https://github.com/"]').count() > 0
-        assert '私有' in page.locator('#start').inner_text()
+        assert page.locator('#start a.download-button').count() == 2
+        assert page.locator('a[href*="StarrMoonn/StarWave-agent"]').count() == 0
         assert '设计预览' not in page.locator('body').inner_text()
         assert page.locator('.hero-note').inner_text() == 'Windows · Linux · iOS'
         assert page.locator('.hero .secondary').inner_text().startswith('探索界面')
+        assert page.locator('.hero .secondary').get_attribute('href') == '#workspace'
         assert page.locator('.hero .eyebrow span, .workspace-heading .demo-pill, .stage-caption span:nth-child(2)').count() == 0
         assert page.locator('#start .release-note p').count() == 1
         assert '客户端即将推出，安装包尚未发布' not in page.locator('#start').inner_text()
         assert '非实测结果' not in page.locator('#start .release-note').inner_text()
-        assert page.locator('#start .release-note a').get_attribute('href') == 'https://github.com/StarrMoonn/StarWave-agent#首次安装与绑定'
+        assert page.locator('#start .release-note a').get_attribute('href') == downloads['windows']['release_url']
         page.locator('.hero a[href="#start"]').click()
         assert urlsplit(page.url).fragment == 'start'
         page.screenshot(path=str(output / f'agent-intro-{width}.png'), full_page=True)
@@ -1128,16 +1133,23 @@ def check_agent_intro(page, base, output):
         assert tab.get_attribute('aria-selected') == 'true'
         assert page.locator(f'#panel-{platform}').is_visible()
         assert page.locator('.platform-panel:visible').count() == 1
-        if platform == 'windows':
-            panel = page.locator('#panel-windows')
+        download = downloads[platform]
+        if download['released']:
+            panel = page.locator(f'#panel-{platform}')
             link = panel.locator('a.download-button')
             assert link.is_visible() and link.get_attribute('href') == download['url']
             assert link.get_attribute('aria-disabled') is None
-            assert download['version'] in panel.inner_text() and 'Windows x64' in panel.inner_text()
-            assert '已有 StarWave Hub' in panel.inner_text()
-            assert 'rename_project' in panel.inner_text() and '0.14.7' in panel.inner_text()
-            assert '不会自动更新 Hub' in panel.inner_text()
-            assert '未签名' in panel.inner_text() and 'SmartScreen' in panel.inner_text()
+            assert download['url'].startswith('https://github.com/StarrMoonn/StarWave-docs/releases/download/')
+            assert download['checksum_url'] == download['url'] + '.sha256'
+            assert panel.locator('a[href*="/releases/tag/"]').get_attribute('href') == download['release_url']
+            text = panel.inner_text()
+            assert download['version'] in text and f'{platform.title()} x64' in text
+            assert f"{download['size_bytes'] / 1000000:.1f} MB" in text
+            assert '已有 StarWave Hub' in text and '--demo' in text and '未签名' in text
+            if platform == 'windows':
+                assert 'SmartScreen' in text and 'StarWave-Rust.exe' in text
+            else:
+                assert f"glibc {download['minimum_glibc']}" in text and './StarWave-Rust' in text
             assert panel.locator('a[href$=".sha256"]').get_attribute('href') == download['checksum_url']
             panel.locator('.checksum-details summary').click()
             assert panel.locator('.checksum-details code').inner_text() == download['sha256']
@@ -1168,9 +1180,10 @@ def check_agent_intro(page, base, output):
     assert plain.locator('.reveal-pending').count() == 0
     assert plain.locator('.qr-widget').is_hidden()
     assert plain.locator('.platform-panel:visible').count() == 3
-    assert plain.locator('.download-button:disabled').count() == 2
-    assert plain.locator('#panel-windows a.download-button').is_visible()
-    assert plain.locator('#panel-windows a.download-button').get_attribute('href') == download['url']
+    assert plain.locator('#panel-ios .download-button').is_disabled()
+    for platform in ('windows', 'linux'):
+        link = plain.locator(f'#panel-{platform} a.download-button')
+        assert link.is_visible() and link.get_attribute('href') == downloads[platform]['url']
     assert plain.evaluate('document.documentElement.scrollWidth <= innerWidth')
     plain.locator('#tab-linux').click()
     assert urlsplit(plain.url).fragment == 'panel-linux'
