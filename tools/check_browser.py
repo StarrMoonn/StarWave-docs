@@ -1067,7 +1067,8 @@ def check_agent_intro(page, base, output):
     downloads = json.loads((PROJECT / "agent/manifest.json").read_text())["downloads"]
     assert downloads['windows']['released'] and downloads['linux']['released']
     assert not downloads['ios']['released']
-    assert downloads['windows']['release_url'] == downloads['linux']['release_url']
+    # Platforms can ship independently. Each download must match its own release.
+    releases = 'https://github.com/StarrMoonn/StarWave-docs/releases'
     for width in (1440, 390, 320):
         page.set_viewport_size({'width': width, 'height': 900})
         page.goto(base + 'zh/index.html', wait_until='networkidle')
@@ -1138,7 +1139,12 @@ def check_agent_intro(page, base, output):
             link = panel.locator('a.download-button')
             assert link.is_visible() and link.get_attribute('href') == download['url']
             assert link.get_attribute('aria-disabled') is None
-            assert download['url'].startswith('https://github.com/StarrMoonn/StarWave-docs/releases/download/')
+            tag = download['release_url'].rsplit('/', 1)[-1]
+            version = download['version']
+            assert re.fullmatch(rf'agent-desktop-v{re.escape(version)}(?:-[\w.-]+)?', tag)
+            assert download['release_url'] == f'{releases}/tag/{tag}'
+            suffix = 'zip' if platform == 'windows' else 'tar.gz'
+            assert download['url'] == f'{releases}/download/{tag}/StarWave-Desktop-{version}-{platform}-x64.{suffix}'
             assert download['checksum_url'] == download['url'] + '.sha256'
             assert panel.locator('a[href*="/releases/tag/"]').get_attribute('href') == download['release_url']
             meta = panel.locator('.package-meta').inner_text()
