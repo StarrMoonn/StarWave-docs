@@ -48,7 +48,8 @@ def check(source_root=None):
             expected = arguments(entry['signature'])
             assert normalized(arguments(sig)) == normalized(expected), f'{relative}/{name}: signature drift'
             fields = re.findall(r'^:param (\w+):', body, re.M)
-            assert fields == [a.arg for a in expected.posonlyargs + expected.args + expected.kwonlyargs], f'{relative}/{name}: parameter coverage'
+            ordered = expected.posonlyargs + expected.args + ([expected.vararg] if expected.vararg else []) + expected.kwonlyargs + ([expected.kwarg] if expected.kwarg else [])
+            assert fields == [a.arg for a in ordered], f'{relative}/{name}: parameter coverage'
             assert ':returns:' in body, f'{relative}/{name}: missing returns'
         assert not re.search(r'^\x60\x60\x60\{py:function\} starwave\.gpr\(', usage, re.M)
         assert not any('starwave.gpr(' in block for block in re.findall(r'^\x60\x60\x60python\n(.*?)^\x60\x60\x60', usage, re.M | re.S))

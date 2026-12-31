@@ -141,7 +141,8 @@ def check_vrr(page, base, output):
             assert main.locator('#vrr > h2').inner_text().startswith('VRR Function')
             assert main.locator('[id="starwave.vrr"]').count() == 1
             assert main.locator('#vrr').evaluate("e => e.previousElementSibling.id") == 'vrz'
-            assert main.locator('#vrr').evaluate("e => e.nextElementSibling.id") == 'vti'
+            assert main.locator('#vrr').evaluate("e => e.nextElementSibling.id") == 'vrr3d'
+            assert main.locator('#vrr3d').evaluate("e => e.nextElementSibling.id") == 'vti'
             assert main.locator('[id="vrr-api"]').count() == 1
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (locale, width)
             page.screenshot(path=str(output / f'{locale}-vrr-api-{width}.png'))

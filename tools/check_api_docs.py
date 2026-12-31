@@ -285,7 +285,8 @@ def check(wheel_path=None, source_root=None):
                 if name not in contracts:
                     # New documented APIs do not require registration in a historical inventory.
                     function = parse_signature(signature)
-                    expected = [param.arg for param, _ in parameter_defaults(function.args)]
+                    args = function.args
+                    expected = [p.arg for p in args.posonlyargs + args.args + ([args.vararg] if args.vararg else []) + args.kwonlyargs + ([args.kwarg] if args.kwarg else [])]
                     fields = re.findall(r'^:param (\w+):', body, re.M)
                     assert fields == expected, f'{locale}.{name}: parameter descriptions/order mismatch'
                     assert ':returns:' in body, f'{locale}.{name}: missing return description'

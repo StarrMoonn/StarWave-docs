@@ -956,7 +956,8 @@ assert all(x.grad is not None and torch.isfinite(x.grad).all()
 :param v: **必填.** 正三维速度 [x,y,z]，m/s。
 :param grid_spacing: **必填.** 正标量或按模型轴序排列的网格间距，m。
 :param dt: **必填.** 输入采样间隔，s。
-:returns: 显式 Torch full 历史参考；kwargs 转发三维参数。
+:param kwargs: **三维必填输入与可选设置.** 转发至 vrr3d；省略 backend，且 memory 仅支持 "full"。
+:returns: 显式 Torch full 历史参考，返回记录元组。
 ```
 
 ```python
@@ -2142,6 +2143,7 @@ v10.4.0 的二维 CUDA 黏声成像接口共享 GSLS 记忆变量传播，分别
 :param density: **默认 `None`.** 固定正密度，用于计算 Z=vp*density；与 impedance 恰好选一。
 :param return_vjp: **默认 `False`.** 返回记录与显式一阶反传函数，而非普通单元素元组。
 :param vjp_inputs: **默认 `None`.** return_vjp=True 时可选的非空、不重复梯度参数名序列。
+:param kwargs: **必填采集参数与可选设置.** 转发至 visco_gsls_vrr；不传入 rx/rz，sampling 须为 "edges"。
 :returns: 记录元组，或上述记录与一阶反传函数。
 ```
 

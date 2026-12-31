@@ -956,7 +956,8 @@ In 3D `model_gradient_sampling_interval=k` counts **input** samples; source leng
 :param v: **Required.** Positive 3D velocity [x,y,z], m/s.
 :param grid_spacing: **Required.** Positive scalar or axis-ordered spacings in metres.
 :param dt: **Required.** Input sampling interval in seconds.
-:returns: Explicit Torch full-history reference; forwards 3D arguments via kwargs.
+:param kwargs: **Required 3D inputs and optional settings.** Forwarded to vrr3d; omit backend and use only memory="full".
+:returns: Explicit Torch full-history reference; records tuple as above.
 ```
 
 ```python
@@ -2143,6 +2144,7 @@ Native CUDA float32/64; full/checkpoint only, no CPU/Torch fallback, boundary re
 :param density: **Default `None`.** Fixed positive density used to compute Z=vp*density; exactly one of density or impedance.
 :param return_vjp: **Default `False`.** Return records and explicit first-order pullback instead of the standard one-tuple.
 :param vjp_inputs: **Default `None`.** Optional nonempty sequence of distinct requested names with return_vjp=True.
+:param kwargs: **Required acquisition arguments and optional settings.** Forwarded to visco_gsls_vrr; do not pass rx/rz, and sampling must remain "edges".
 :returns: Records tuple or records and first-order pullback as above.
 ```
 
