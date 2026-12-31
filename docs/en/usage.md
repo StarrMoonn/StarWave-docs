@@ -1,5 +1,7 @@
 # Usage
 
+**Current API: [StarWave v10.4.0](https://github.com/StarrMoonn/StarWave/releases/tag/v10.4.0).** Public signatures below follow the released source. GitHub Release wheels are available for CPU, CUDA 11.8 and CUDA 12.8 (SM120); no new PyPI release or new physical GPU validation of these exact wheels is claimed. Historical release notes and anchors are retained.
+
 ```{container} sw-page-toc
 
 **On this page**
@@ -8,14 +10,18 @@
 - [Born Function](#born)
 - [VRZ Function](#vrz)
 - [VRR Function](#vrr)
+- [VRR3D Function](#vrr3d)
 - [VTI Function](#vti)
 - [VTI-VRR Function](#vti-vrr)
 - [qP VTI / TTI Function](#tti)
 - [Elastic Function](#elastic)
-- [GSLS Function](#visco-gsls)
-- [Elastic VRR Function](#elastic-vrr-api)
-- [Maxwell / GPR Function](#gpr)
 - [Material conversions](#elastic-conversions)
+- [Elastic TTI Function](#elastic-tti)
+- [Elastic VRR Function](#elastic-vrr-api)
+- [GSLS Function](#visco-gsls)
+- [GSLS VRR / VRZ](#gsls-vr)
+- [Fixed-Q band fit](#gsls-fixed-q)
+- [Maxwell / GPR Function](#gpr)
 - [starwave.native_status](#native-status)
 - [starwave.prepare_native](#prepare-native)
 - [starwave.prepare_elastic](#prepare-elastic)
@@ -26,16 +32,9 @@
 <details class="sw-release-note"><summary>Versions, updates and compatibility</summary>
 ```
 
-New: [VTI-VRR API and runnable CPU example](#vti-vrr): expanded Eq. (15), four receiver components, native full/boundary and pure Torch AD full/checkpoint. Use matching current source, not the frozen V19 package.
+Current additions: [GSLS VRR / VRZ](#gsls-vr), [fixed-Q preparation](#gsls-fixed-q), [VRR3D](#vrr3d) and [elastic TTI](#elastic-tti). The old `starwave.gpr` alias has been removed; use [starwave.maxwell](#gpr).
 
-New: [V21 elastic VRR API and runnable CPU example](examples/elastic-vrr.md). This addition requires matching authorized V21 source; older version/package statements below remain historical baseline information and do not establish current PyPI availability or include elastic VRR. Full reference: [Elastic VRR Function](#elastic-vrr-api) and [parameter conversion](#elastic-vrr-parameters).
-
-New: [Maxwell / GPR API](#gpr) covers voxel-based 2D TMz/TEz and 3D electromagnetic propagation with full/checkpoint storage. Use the matching current source, not the frozen V19 package baseline.
-
-GSLS: [visco_gsls](#visco-gsls). VRR: [starwave.vrr](#vrr). Both are included in the V19 root package.
-
-
-The original V19 baseline was source `0.1.0.dev19`, commit `46d32877e3336d531520a696d5f2e074e6f4ef74`, published as [Release V19](https://github.com/StarrMoonn/StarWave/releases/tag/V19). Except for the separately labelled V21 elastic VRR, V22 qP TTI, current VTI-VRR and Maxwell/GPR additions, the original signatures were checked against that source, including the 23-parameter Scalar API and integrated `starwave.vrr`. The VRR/VRZ, VTI-VRR, GSLS and Elastic gradient-sampling updates on this page follow [v10.0.0](https://github.com/StarrMoonn/StarWave/releases/tag/v10.0.0). These frozen V19 API contracts are a historical compatibility baseline, not a statement of current package availability. Use the matching complete source checkout for the separately labelled additions on this page; do not infer current PyPI availability from historical wheel records. Source, distribution and device-validation evidence remain separate. See [Status](status.md) and [installation](installation.md).
+Historical baseline: V19 source `0.1.0.dev19`, commit `46d32877e3336d531520a696d5f2e074e6f4ef74`. Frozen V19 and subsequent release-specific evidence are preserved; current signatures and behavior are described below for v10.4.0.
 
 See [Release Notes](release-notes.md) for 6.0.0 internal storage and PML-transpose maintenance, and [Scalar](modeling/scalar.md) for 2D storage changes. These introduce no new public parameters; source upgrades require rebuilt matching native libraries.
 
@@ -55,7 +54,7 @@ The page organization follows the Sphinx Python API style of the [official Deepw
 
 - {py:func}`starwave.vrz`: `2D` variable-density acoustics; `v` plus exactly one `impedance` / `density` parameterization.
 
-- {py:func}`starwave.vrr`: `2D` acoustic vector reflectivity; independent `v, rx, rz` fields. Integrated in the root package.
+- {py:func}`starwave.vrr`: 2D/3D acoustic vector reflectivity; add `ry` in 3D or call {py:func}`starwave.vrr3d` directly.
 
 - {py:func}`starwave.vti`: `2D/3D` acoustic VTI; `vp, epsilon, delta, rho`; returns recordings in the selected component order.
 
@@ -65,9 +64,11 @@ The page organization follows the Sphinx Python API style of the [official Deepw
 
 - {py:func}`starwave.elastic`: `2D/3D` isotropic elasticity; `lamb, mu, buoyancy`; complete final states plus p/velocity records.
 
-- {py:func}`starwave.visco_gsls`: 2D generalized-standard-linear-solid viscoacoustics, fixed variable density and native full/checkpoint; see the [GSLS Function](#visco-gsls) section below.
+- {py:func}`starwave.elastic_tti`: 2D full elastic P–SV TTI; independently trainable six physical materials.
 
-- {py:func}`starwave.gpr` / {py:func}`starwave.maxwell`: voxel-based `2D TMz/TEz` and six-component `3D` Maxwell; epsilon_r, sigma and prescribed mu_r; complete restart state plus one E/H receiver component.
+- {py:func}`starwave.visco_gsls`: 2D viscoacoustics with independent Vp/Q/density/source gradients; also see {py:func}`starwave.visco_gsls_vrr` and {py:func}`starwave.visco_gsls_vrz`.
+
+- {py:func}`starwave.maxwell`: voxel 2D TMz/TEz or six-component 3D electromagnetics; complete restart state and selected E/H records.
 
 Notation: `B` is the number of shots, `S` the sources per shot, `R` the receivers per shot, `T` the number of user time samples, and `D` the number of spatial dimensions. Sources and receivers use integer grid indices in the physical model, not coordinates in meters, and do not include PML offsets.
 
@@ -114,7 +115,7 @@ Propagates scalar acoustic waves on a 2D or 3D grid. By default shots share a mo
 :type time_taper: `bool`
 :param illumination: **Default `None`; keyword-only.** Optional fresh `ScalarIllumination` collector in 2D, requiring enabled gradient tracking and a trainable model. Collects detached source, receiver, and geometric-product statistics; it is sealed after forward and reduced after one backward. In 3D only `None` is accepted; any other value raises `NotImplementedError`. `None` allocates no illumination buffers. These statistics are not an exact Hessian and do not automatically precondition gradients. Must be None for Torch or any scalar zero-width face.
 :type illumination: `ScalarIllumination | None`
-:param backend: **Default `None`; keyword-only.** None preserves native behavior and never automatically selects Torch. `'cuda'` explicitly requires CUDA models; `'torch'` selects CPU/CUDA tensor propagation and autograd. Device follows inputs without implicit model transfer. `'cpu'` is not a backend selector. MPS is supported only for Scalar2D accuracy=4 float32; Scalar3D and other scalar MPS combinations are rejected. Explicitly select full/checkpoint for scalar/VRZ/VTI Torch calls.
+:param backend: **Default `None`; keyword-only.** None selects native CPU/CUDA according to the model device. `'native_cpu'` explicitly requires CPU models; `'cuda'` explicitly requires CUDA models; `'torch'` selects CPU/CUDA tensor propagation and autograd. Device follows inputs without implicit model transfer. `'cpu'` is not a backend selector. MPS is supported only for Scalar2D accuracy=4 float32; Scalar3D and other scalar MPS combinations are rejected. Explicitly select full/checkpoint for scalar/VRZ/VTI Torch calls.
 :type backend: `str | None`
 :param execution: **Default `'eager'`; keyword-only.** Torch accepts `'eager'` or `'compile'`. Compile uses PyTorch Inductor/AOTAutograd and raises on failure without eager fallback. Native propagation only accepts eager.
 :type execution: `str`
@@ -147,7 +148,7 @@ Post-step recordings are aligned to the user clock before downsampling by prepen
 
 The velocity gradient includes the transpose of the replicate extension: buffer and PML sensitivities accumulate back to physical edges and corners. The CFL ratio, velocity-envelope choice and PML profiles remain fixed for differentiation. The velocity gradient is dense in internal time only when `k*r=1`; larger strides use approximate time quadrature. Native and Torch follow the same rule.
 
-Each zero-width face has `M=accuracy//2` fixed-zero exterior ghost cells and no PML/buffer. Physical edge samples remain active; keep original coordinates. This is a truncated centered stencil, not odd reflection: at second order the effective zero plane lies one grid interval outside the physical edge. Higher interior order does not establish an odd-image closure or surface convergence order. Native full uses full-grid history when zero faces are present; boundary still saves/reconstructs required face strips without a full fallback. Any zero face rejects illumination. Native CUDA full/boundary and Torch CPU/CUDA full/checkpoint eager/compile support the observation options. MPS eligibility remains Scalar2D float32, accuracy=4; no new MPS device acceptance is claimed.
+Each zero-width face has `M=accuracy//2` fixed-zero exterior ghost cells and no PML/buffer. Physical edge samples remain active; keep original coordinates. This is a truncated centered stencil, not odd reflection: at second order the effective zero plane lies one grid interval outside the physical edge. Higher interior order does not establish an odd-image closure or surface convergence order. Native full uses full-grid history when zero faces are present; boundary still saves/reconstructs required face strips without a full fallback. Any zero face rejects illumination. Native CPU/CUDA full/boundary and Torch CPU/CUDA full/checkpoint eager/compile support the observation options. MPS eligibility remains Scalar2D float32, accuracy=4; no new MPS device acceptance is claimed.
 
 Callback state exposes `wavefield`, `step` (integer completed user steps), `user_step`, `internal_step`, `internal_dt`, `step_ratio`, `dt` (alias of internal_dt), and `time=internal_step*internal_dt`. Use `state.time` for seconds: `state.step*state.dt` is wrong when the CFL ratio exceeds one. For ratio 2 and frequency 3, callbacks occur at user steps 3,6,... / internal steps 6,12,..., plus the final update. Snapshots are independent clones and do not carry loss gradients. Callback closures used with DataParallel must handle their own concurrent observation bookkeeping.
 
@@ -269,7 +270,7 @@ assert torch.isfinite(source_amplitudes.grad).all()
 (scalar-notes)=
 ### Notes
 
-- Native supports CUDA FP32 on the default stream only; each forward permits one first-order backward pass. Source gradients are supported at first order in both 2D and 3D. Higher-order derivatives, AMP, CUDA graphs, custom streams, CPU propagation, and public initial/restart states are unsupported; the optional terminal physical field is not a full state.
+- Native CPU and CUDA support float32 full/boundary. CUDA launches on the current PyTorch stream and permits one first-order backward pass per forward; native CPU supports retained first-order backward. Source gradients are supported at first order in both 2D and 3D. Higher-order derivatives, AMP, CUDA graphs and public initial/restart states are unsupported; the optional terminal physical field is not a full state.
 - CFL time substeps cannot compensate for inadequate spatial sampling. Spatial-resolution warnings are diagnostics, not certificates of accuracy or stability.
 - For DataParallel, place the complete model in a Module and split acquisition inputs only along the shot dimension; see [Multi-GPU introduction](inversion/dataparallel.md).
 - Source/API and bounded CPU checks are distinct from the user-supplied feature-branch GPU report. This documentation update does not rerun target-GPU propagation or establish merged-dev/wheel performance and FWI acceptance.
@@ -365,9 +366,9 @@ V19 includes this main-package API. This constant-density acoustic Born operator
 :type storage_path: `str`
 :param storage_compression: **Default `False`.** Positional-or-keyword. Native full history quantization; can approximate model gradients. Other routes require False.
 :type storage_compression: `bool`
-:param memory: **Default `'full'`.** Keyword-only. Native CPU: full. Native CUDA: full/boundary. Unified Torch: full/checkpoint. Legacy reference: full.
+:param memory: **Default `'full'`.** Keyword-only. Native CPU/CUDA: full/boundary. Unified Torch: full/checkpoint. Legacy reference: full.
 :type memory: `Literal['full', 'boundary', 'checkpoint']`
-:param backend: **Default `None`.** Keyword-only. None keeps native-by-input-device or legacy python_backend selection; cuda requires CUDA; torch is explicit CPU/CUDA tensor execution. No cpu/native_cpu selector or fallback.
+:param backend: **Default `None`.** Keyword-only. None keeps native-by-input-device or legacy python_backend selection; native_cpu requires CPU; cuda requires CUDA; torch is explicit CPU/CUDA tensor execution. No cpu alias or fallback.
 :type backend: `str | None`
 :param execution: **Default `'eager'`.** Keyword-only. Unified Torch eager/compile; all other routes require eager. Compile failures propagate.
 :type execution: `str | None`
@@ -384,16 +385,16 @@ V19 includes this main-package API. This constant-density acoustic Born operator
 
 | Selection | Device / dtype | Memory | Execution |
 |---|---|---|---|
-| `backend=None`, `python_backend=False` | CPU float32/64 | `full` | native |
+| `backend=None` with CPU inputs, or `backend="native_cpu"`, `python_backend=False` | CPU float32/64 | `full`, `boundary` | native |
 | `backend=None` with CUDA inputs, or `backend="cuda"` | CUDA float32/64 | `full`, `boundary` | native |
 | `backend="torch"` | CPU/CUDA float32/64 | `full`, `checkpoint` | `eager`, `compile` |
 | `backend=None`, `python_backend="eager"/"jit"/"compile"` | CPU/CUDA float32/64 | `full` | legacy reference |
 
 All routes support 1D/2D/3D and spatial orders 2/4/6/8. Models, source and initial states must agree in floating dtype/device. MPS, AMP, implicit transfers of floating model/source/state inputs and silent fallbacks are unsupported. Geometry is normalized to integer indices on the model device. Native/reference routes require `execution="eager"`, `compile_steps=1`, `checkpoint_interval=None`. Unified Torch requires `python_backend=False`, gradient interval 1, device storage and no compression. Positive integer chunk/interval settings exclude bool. `python_backend=True` uses available native build metadata for the OpenMP-dependent compile/jit choice; it does not verify runtime source hashes.
 
-Native full supports device/cpu/disk/none history and optional quantization. CPU history on native CPU is normalized to device storage. Compression can approximate model gradients. `storage_mode="none"` omits propagation contributions to model gradients, although source scaling can still contribute; it is not a correct full-gradient substitute. Native CUDA has only full and boundary strategies, not native checkpoint.
+Native full supports device/cpu/disk/none history and optional quantization. CPU history on native CPU is normalized to device storage. Compression can approximate model gradients. `storage_mode="none"` omits propagation contributions to model gradients, although source scaling can still contribute; it is not a correct full-gradient substitute. Native CPU/CUDA have only full and boundary strategies, not native checkpoint.
 
-Boundary is CUDA-only, device storage, uncompressed, and requires each cropped physical extent to exceed `accuracy`. It saves/reconstructs every internal step, including when model gradients are sampled. Boundary memory need not be smaller on small volumes, thick PML or heavily subsampled full history. All native derivatives are first order.
+Boundary is native CPU/CUDA, device storage, uncompressed, and requires each cropped physical extent to exceed `accuracy`. It saves/reconstructs every internal step, including when model gradients are sampled. Boundary memory need not be smaller on small volumes, thick PML or heavily subsampled full history. All native derivatives are first order.
 
 Torch checkpoints retain complete background/scattered/PML state and replay forward segments; they do not drop initial-state/source/model gradients. The first explicit compile can be costly and errors propagate. Born CPU Inductor uses a scoped fusion restriction to avoid a verified backward-fusion problem; CUDA retains normal fusion. This is actual compilation, not an eager fallback or a performance claim.
 
@@ -424,7 +425,7 @@ Example: `dt=0.003`, `nt=2000`, CFL ratio 2 means 4000 internal steps at 0.0015 
 (born-callbacks)=
 ### Callback clocks and restrictions
 
-Forward callbacks receive `starwave.common.CallbackState` before a block. Native full and native CUDA boundary also support backward callbacks with model-gradient views; Python reference and unified Torch reject them. Torch checkpoint callbacks execute once in real forward, never during backward replay. Boundary callbacks are checked read-only snapshots: mutations are rejected. Use observer-only callbacks generally.
+Forward callbacks receive `starwave.common.CallbackState` before a block. Native full and native CPU/CUDA boundary also support backward callbacks with model-gradient views; Python reference and unified Torch reject them. Torch checkpoint callbacks execute once in real forward, never during backward replay. Boundary callbacks are checked read-only snapshots: mutations are rejected. Use observer-only callbacks generally.
 
 Callback frequency and `state.step` use the user-sample clock independently of M. `state.dt` is the internal CFL timestep, so `state.step * state.dt` is not physical time when the ratio exceeds one. Preserve the user dt when constructing physical timestamps.
 
@@ -462,9 +463,9 @@ There are 10/14/18 tensors in 1D/2D/3D. Records are `[shot,receiver,time]` and o
 :type storage_path: `str`
 :param storage_compression: **Default `False`.** Positional-or-keyword. Native full history quantization; can approximate model gradients. Other routes require False.
 :type storage_compression: `bool`
-:param memory: **Default `'full'`.** Keyword-only. Native CPU: full. Native CUDA: full/boundary. Unified Torch: full/checkpoint. Legacy reference: full.
+:param memory: **Default `'full'`.** Keyword-only. Native CPU/CUDA: full/boundary. Unified Torch: full/checkpoint. Legacy reference: full.
 :type memory: `Literal['full', 'boundary', 'checkpoint']`
-:param backend: **Default `None`.** Keyword-only. None keeps native-by-input-device or legacy python_backend selection; cuda requires CUDA; torch is explicit CPU/CUDA tensor execution. No cpu/native_cpu selector or fallback.
+:param backend: **Default `None`.** Keyword-only. None keeps native-by-input-device or legacy python_backend selection; native_cpu requires CPU; cuda requires CUDA; torch is explicit CPU/CUDA tensor execution. No cpu alias or fallback.
 :type backend: `str | None`
 :param execution: **Default `'eager'`.** Keyword-only. Unified Torch eager/compile; all other routes require eager. Compile failures propagate.
 :type execution: `str | None`
@@ -555,9 +556,9 @@ The module owns Parameter wrappers without cloning data. Clone inputs first if i
 :type callback_frequency: `int`
 :param python_backend: **Default `False`.** Positional-or-keyword. Legacy False/eager/jit/compile/True selector; do not combine with explicit cuda or unified torch. True uses available OpenMP build metadata to select compile or jit.
 :type python_backend: `Union[Literal['eager', 'jit', 'compile'], bool]`
-:param memory: **Default `None`.** Keyword-only. None inherits the constructor setting, including explicit None; a non-None value overrides it. Native CPU: full. Native CUDA: full/boundary. Unified Torch: full/checkpoint. Legacy reference: full.
+:param memory: **Default `None`.** Keyword-only. None inherits the constructor setting, including explicit None; a non-None value overrides it. Native CPU/CUDA: full/boundary. Unified Torch: full/checkpoint. Legacy reference: full.
 :type memory: `str | None`
-:param backend: **Default `None`.** Keyword-only. None inherits the constructor setting, including explicit None; a non-None value overrides it. None keeps native-by-input-device or legacy python_backend selection; cuda requires CUDA; torch is explicit CPU/CUDA tensor execution. No cpu/native_cpu selector or fallback.
+:param backend: **Default `None`.** Keyword-only. None inherits the constructor setting, including explicit None; a non-None value overrides it. None keeps native-by-input-device or legacy python_backend selection; native_cpu requires CPU; cuda requires CUDA; torch is explicit CPU/CUDA tensor execution. No cpu alias or fallback.
 :type backend: `str | None`
 :param execution: **Default `None`.** Keyword-only. None inherits the constructor setting, including explicit None; a non-None value overrides it. Unified Torch eager/compile; all other routes require eager. Compile failures propagate.
 :type execution: `str | None`
@@ -605,18 +606,18 @@ assert all(x.grad is not None and torch.isfinite(x.grad).all()
 ```bash
 # Complete authorized V19 source; use the actual GPU SM.
 python compile_born.py --arch 80
-# CPU-only native full, alternatively:
+# CPU-only native full/boundary, alternatively:
 python compile_born.py --cpu-only
 ```
 
-Born is in the main package. V19 `python compile_all.py --arch 80` builds core, elastic, GSLS, Born and VRR together. `python compile_born.py --cpu-only` remains available for native CPU full. Explicit Torch CPU/CUDA needs no Born native build.
+Born is in the main package. V19 `python compile_all.py --arch 80` builds core, elastic, GSLS, Born and VRR together. `python compile_born.py --cpu-only` remains available for native CPU full/boundary. Explicit Torch CPU/CUDA needs no Born native build.
 
 After explicit compilation, V19 `import starwave` loads available core/elastic/Born/GSLS libraries and completes shared-dispatch bindings before returning. Optional Born boundary-entry signatures are bound by their calling path before invocation. Integrated VRR is prepared too. Ordinary first parallel propagation needs no serial warm-up or mandatory manual prepare call. Import does not compile, initialize CUDA, select devices, allocate wavefields or propagate. Missing builds are skipped for supported pure-Torch use; an existing invalid build is not silently replaced. Configure build paths before import, rebuild after updates and restart Python/Jupyter. Runtime does not monitor source/library changes or re-hash sources for each propagation. Optional prepare helpers remain available for explicit device checks.
 
 (born-scope)=
 ### Version and validation scope
 
-This section describes frozen V19. Source release, compilation, package publication, clean installation and CPU/GPU/multi-GPU numerical acceptance are distinct evidence. Documentation checks do not certify hardware numerics. Native higher-order AD, MPS, AMP and performance guarantees are outside this contract.
+The Born signature is retained from the frozen V19 baseline; CPU/CUDA boundary capabilities above describe v10.4.0. Source release, compilation, package publication, clean installation and CPU/GPU/multi-GPU numerical acceptance are distinct evidence. Documentation checks do not certify hardware numerics. Native higher-order AD, MPS, AMP and performance guarantees are outside this contract.
 
 (vrz)=
 ## VRZ Function
@@ -720,10 +721,10 @@ For the impedance parameterization, replace `density=rho` with `impedance=Z`; do
 
 <span id="starwave_vrr.vrr"></span>
 
-```{py:function} starwave.vrr(v: torch.Tensor, grid_spacing: float | int | list[float] | tuple[float, ...], dt: float | int, *, rx: torch.Tensor, rz: torch.Tensor, source_amplitudes: torch.Tensor, source_locations: torch.Tensor, receiver_locations: torch.Tensor, accuracy: int=8, pml_freq: float | int=25.0, pml_width: int | list[int] | tuple[int, ...]=20, boundary_buffer: int=5, memory: str='boundary', max_vel: float | int | None=None, freq_taper_frac: float=0.0, time_pad_frac: float=0.0, time_taper: bool=False, backend: str='cuda', execution: str='eager', checkpoint_interval: int | None=None, compile_steps: int=1) -> tuple[torch.Tensor]
+```{py:function} starwave.vrr(v: torch.Tensor, grid_spacing: float | int | list[float] | tuple[float, ...], dt: float | int, *, rx: torch.Tensor, rz: torch.Tensor, source_amplitudes: torch.Tensor, source_locations: torch.Tensor, receiver_locations: torch.Tensor, accuracy: int=8, pml_freq: float | int=25.0, pml_width: int | list[int] | tuple[int, ...]=20, boundary_buffer: int=5, memory: str='boundary', max_vel: float | int | None=None, freq_taper_frac: float=0.0, time_pad_frac: float=0.0, time_taper: bool=False, backend: str='cuda', execution: str='eager', checkpoint_interval: int | None=None, compile_steps: int=1, ry: torch.Tensor | None=None, model_gradient_sampling_interval: int=1) -> tuple[torch.Tensor]
 
 
-VRR is integrated in V19 as `starwave.vrr` and `starwave.vrr_reference`. Install the root StarWave package; no separate `starwave-vrr` distribution is required. This public manual contains API contracts, not the scientific implementation.
+2D VRR and its reference were integrated in V19 as `starwave.vrr` and `starwave.vrr_reference`. Install the root StarWave package; no separate `starwave-vrr` distribution is required. This public manual contains API contracts, not the scientific implementation.
 
 :param v: **Required.** Positive finite velocity [nx,nz], m/s. Each model axis has at least 2 cells.
 :type v: `torch.Tensor`
@@ -749,7 +750,7 @@ VRR is integrated in V19 as `starwave.vrr` and `starwave.vrr_reference`. Install
 :type pml_width: `int | list[int] | tuple[int, ...]`
 :param boundary_buffer: **Default `5`.** Keyword-only. Spatial cells; at least accuracy//2+1, including full mode.
 :type boundary_buffer: `int`
-:param memory: **Default `"boundary"`.** Keyword-only. CUDA: full/boundary. Torch: full/checkpoint; select explicitly.
+:param memory: **Default `"boundary"`.** Keyword-only. Native CPU/CUDA: full/boundary. Torch: full/checkpoint; select explicitly.
 :type memory: `str`
 :param max_vel: **Default `None`.** Keyword-only. Detached current velocity maximum when omitted; explicit positive bound must cover v.
 :type max_vel: `float | int | None`
@@ -759,7 +760,7 @@ VRR is integrated in V19 as `starwave.vrr` and `starwave.vrr_reference`. Install
 :type time_pad_frac: `float`
 :param time_taper: **Default `False`.** Keyword-only. Optional time taper during resampling.
 :type time_taper: `bool`
-:param backend: **Default `"cuda"`.** Keyword-only. cuda or torch; no automatic backend fallback. None and native_cpu are rejected.
+:param backend: **Default `"cuda"`.** Keyword-only. cuda, native_cpu or torch; no automatic backend fallback. None is rejected.
 :type backend: `str`
 :param execution: **Default `"eager"`.** Keyword-only. Torch: eager/compile. Native CUDA accepts eager only.
 :type execution: `str`
@@ -767,6 +768,10 @@ VRR is integrated in V19 as `starwave.vrr` and `starwave.vrr_reference`. Install
 :type checkpoint_interval: `int | None`
 :param compile_steps: **Default `1`.** Keyword-only. Positive internal steps per compiled chunk; native CUDA accepts only 1.
 :type compile_steps: `int`
+:param ry: **Default `None`.** Required for 3D [x,y,z]; omitted for 2D.
+:type ry: `torch.Tensor | None`
+:param model_gradient_sampling_interval: **Default `1`.** 3D input-sample stride; 2D requires 1.
+:type model_gradient_sampling_interval: `int`
 :returns: Single-element `(record,)` tuple; record shape `[B,R,T]`. Use `result[-1]`; no final states or illumination.
 :rtype: tuple[torch.Tensor]
 ```
@@ -774,7 +779,7 @@ VRR is integrated in V19 as `starwave.vrr` and `starwave.vrr_reference`. Install
 (vrr-reference)=
 ### starwave.vrr_reference
 
-```{py:function} starwave.vrr_reference(v: torch.Tensor, grid_spacing: float | int | list[float] | tuple[float, ...], dt: float | int, *, rx: torch.Tensor, rz: torch.Tensor, source_amplitudes: torch.Tensor, source_locations: torch.Tensor, receiver_locations: torch.Tensor, accuracy: int=8, pml_freq: float | int=25.0, pml_width: int | list[int] | tuple[int, ...]=20, boundary_buffer: int=5, memory: str='full', max_vel: float | int | None=None, freq_taper_frac: float=0.0, time_pad_frac: float=0.0, time_taper: bool=False) -> tuple[torch.Tensor]
+```{py:function} starwave.vrr_reference(v: torch.Tensor, grid_spacing: float | int | list[float] | tuple[float, ...], dt: float | int, *, rx: torch.Tensor, rz: torch.Tensor, source_amplitudes: torch.Tensor, source_locations: torch.Tensor, receiver_locations: torch.Tensor, accuracy: int=8, pml_freq: float | int=25.0, pml_width: int | list[int] | tuple[int, ...]=20, boundary_buffer: int=5, memory: str='full', max_vel: float | int | None=None, freq_taper_frac: float=0.0, time_pad_frac: float=0.0, time_taper: bool=False, ry: torch.Tensor | None=None, model_gradient_sampling_interval: int=1) -> tuple[torch.Tensor]
 
 Explicit tensor reference for CPU/CUDA float32/float64. All four differentiable inputs, geometry, PML, source and return conventions match `vrr`; only full memory is supported. There are no backend, execution, checkpoint or compilation selectors. This function never acts as an automatic fallback.
 
@@ -812,6 +817,10 @@ Explicit tensor reference for CPU/CUDA float32/float64. All four differentiable 
 :type time_pad_frac: `float`
 :param time_taper: **Default `False`.** Keyword-only. Optional time taper during resampling.
 :type time_taper: `bool`
+:param ry: **Default `None`.** Required for 3D [x,y,z]; omitted for 2D.
+:type ry: `torch.Tensor | None`
+:param model_gradient_sampling_interval: **Default `1`.** 3D input-sample stride; 2D requires 1.
+:type model_gradient_sampling_interval: `int`
 :returns: Single-element `(record,)` tuple; record shape `[B,R,T]`. Use `result[-1]`; no final states or illumination.
 :rtype: tuple[torch.Tensor]
 ```
@@ -819,7 +828,7 @@ Explicit tensor reference for CPU/CUDA float32/float64. All four differentiable 
 (vrr-install)=
 ### Install and build
 
-From complete V19 source, install the root package and explicitly build for the actual GPU SM:
+From matching complete v10.4.0 source, install the root package and explicitly build for the actual GPU SM:
 
 ```bash
 python -m pip install --no-deps --no-build-isolation -e .
@@ -841,7 +850,7 @@ Selecting Torch alone does not change the boundary default: also pass `memory="f
 
 Native full stores the velocity/reflectivity-gradient operands per cell and internal step. Boundary stores a pressure band, C-PML checkpoints and final pressure fields. Torch checkpoint replays complete state segments, not native boundary reconstruction.
 
-First-order backward can repeat if retaining the graph and supports independent `v`, `rx`, `rz` and source amplitudes, including source velocity scaling and the full replicated-padding transpose. Geometry and planning inputs are not trainable. MPS, AMP/autocast, CUDA graphs, native checkpoint, Torch boundary, VRR3D and higher-order AD are unsupported. `starwave.vrr_reference` is an explicitly selected CPU/CUDA float32/64 full-history reference; it has no backend/execution/checkpoint/compile selectors and is not a fallback.
+First-order backward can repeat if retaining the graph and supports independent `v`, `rx`, `rz` and source amplitudes, including source velocity scaling and the full replicated-padding transpose. Geometry and planning inputs are not trainable. MPS, AMP/autocast, CUDA graphs, native checkpoint, Torch boundary and higher-order AD are unsupported. The new [VRR3D route](#vrr3d) has a separate 3D contract. `starwave.vrr_reference` is an explicitly selected CPU/CUDA float32/64 full-history reference; it has no backend/execution/checkpoint/compile selectors and is not a fallback.
 
 (vrr-physics)=
 ### Models, source and time conventions
@@ -904,6 +913,69 @@ The original V19 baseline was source `0.1.0.dev19`, commit `46d32877e3336d531520
 The physical parameterization follows [Whitmore et al., EAGE 2020](https://doi.org/10.3997/2214-4609.202010332). The tensor top convention follows [SWEEP dev](https://github.com/DeepWave-KAUST/sweep/tree/32235f796ffa5b272ca81b9016f8cc85e25ecdf1) commit `32235f796ffa5b272ca81b9016f8cc85e25ecdf1`; the native VRR CUDA step/VJP and boundary reconstruction are independent implementations, not an upstream CUDA port.
 
 The reviewed source records user-supplied RTX 4060 Laptop and A30 numerical reports, including native full/boundary and input gradients; CPU/Inductor, host loading, actual GPU, multi-GPU, long FWI and performance are separate evidence categories. This documentation build does not rerun or certify those GPU results, and no result is transferred to untested wheel/device/physical combinations. A first-order backward is not a Born/LSRTM or Hessian API.
+
+(vrr3d)=
+## VRR3D Function
+
+For volume data use `[x,y,z]` and spacings `[dx,dy,dz]`; all four fields `v,rx,ry,rz` share shape. Locations are `[B,S,3]` and `[B,R,3]`. This is 3D acoustic pressure propagation, not 3D `vrz`: the latter still accepts 2D models only. Reflectivities are signed inverse-length fields; arbitrary independent fields need not be integrable to a scalar impedance.
+
+Native CPU (float32/64) and CUDA (float32) support full/boundary; Torch CPU/CUDA (float32/64) supports full/checkpoint. Positive PML widths must be equal; six-face zero widths use an inactive exterior halo, not pressure release on the physical edge. Source and material gradients are first-order. There is no automatic backend fallback or higher-order AD.
+
+In 3D `model_gradient_sampling_interval=k` counts **input** samples; source length must be divisible by k. For CFL ratio r, material correlations sample every k*r internal steps with weight k*r. This is approximate whenever k*r>1, including k=1 with CFL substeps. Forward propagation, the source gradient and its direct velocity derivative use every internal step. 2D requires k=1.
+
+```{py:function} starwave.vrr3d(v, grid_spacing, dt, *, rx, ry, rz, source_amplitudes, source_locations, receiver_locations, accuracy=8, pml_freq=25.0, pml_width=20, boundary_buffer=5, memory='boundary', max_vel=None, freq_taper_frac=0.0, time_pad_frac=0.0, time_taper=False, backend='cuda', execution='eager', checkpoint_interval=None, compile_steps=1, model_gradient_sampling_interval=1)
+
+:param v: **Required.** Positive 3D velocity [x,y,z], m/s.
+:param grid_spacing: **Required.** Positive scalar or axis-ordered spacings in metres.
+:param dt: **Required.** Input sampling interval in seconds.
+:param rx: **Required.** Signed x-direction reflectivity, 1/m. Shape matches the 3D velocity grid.
+:param ry: **Required.** Signed y-direction reflectivity, same shape as 3D v, 1/m.
+:param rz: **Required.** Signed z-direction reflectivity, 1/m. Shape matches the 3D velocity grid.
+:param source_amplitudes: **Required.** Source tensor [shot,source,time]. Use the equation-specific forcing units.
+:param source_locations: **Required.** Integer physical-grid source indices, [shot,source,D].
+:param receiver_locations: **Required.** Integer physical-grid receiver indices, [shot,receiver,D].
+:param accuracy: **Default `8`.** Spatial FD order 2, 4, 6 or 8.
+:param pml_freq: **Default `25.0`.** Positive PML reference frequency, Hz.
+:param pml_width: **Default `20`.** PML widths in cells ordered by model axes; see the boundary rules below.
+:param boundary_buffer: **Default `5`.** Boundary reconstruction buffer in cells.
+:param memory: **Default `'boundary'`.** History mode, as specified in the backend table below.
+:param max_vel: **Default `None`.** Fixed covering velocity bound; see the equation-specific stability rule.
+:param freq_taper_frac: **Default `0.0`.** Frequency taper fraction for temporal resampling.
+:param time_pad_frac: **Default `0.0`.** Time padding fraction for temporal resampling.
+:param time_taper: **Default `False`.** Optional time taper for temporal resampling.
+:param backend: **Default `'cuda'`.** Explicit implementation selector; no silent fallback.
+:param execution: **Default `'eager'`.** Torch eager/compile; native eager only.
+:param checkpoint_interval: **Default `None`.** Optional positive replay segment length, only for checkpoint memory.
+:param compile_steps: **Default `1`.** Positive internal steps per compiled block; native accepts 1.
+:param model_gradient_sampling_interval: **Default `1`.** Positive input-sample stride k; nt must be divisible by k for 3D VRR.
+:returns: One-tuple `(records,)`, `[B,R,T]`.
+```
+
+```{py:function} starwave.vrr3d_reference(v, grid_spacing, dt, **kwargs)
+
+:param v: **Required.** Positive 3D velocity [x,y,z], m/s.
+:param grid_spacing: **Required.** Positive scalar or axis-ordered spacings in metres.
+:param dt: **Required.** Input sampling interval in seconds.
+:returns: Explicit Torch full-history reference; forwards 3D arguments via kwargs.
+```
+
+```python
+import torch
+import starwave
+v = torch.full((12, 12, 12), 1800.0, dtype=torch.float64, requires_grad=True)
+rx, ry, rz = (torch.zeros_like(v, requires_grad=True) for _ in range(3))
+source = torch.zeros((1, 1, 20), dtype=v.dtype)
+source[..., 2] = 1.0
+src = torch.tensor([[[6, 6, 5]]])
+rec = torch.tensor([[[5, 6, 5], [7, 6, 5]]])
+records, = starwave.vrr3d(v, (10., 10., 10.), .0005, rx=rx, ry=ry, rz=rz,
+    source_amplitudes=source, source_locations=src, receiver_locations=rec,
+    accuracy=2, pml_width=4, backend="torch", memory="full",
+    model_gradient_sampling_interval=1)
+records.square().mean().backward()
+```
+
+See the [VRR3D release-source API](https://github.com/StarrMoonn/StarWave/blob/6fc1638c9e1199391fb5f8f76218c799dca850d3/docs/reference/VRR3D.md).
 
 (vti)=
 ## VTI Function
@@ -1012,7 +1084,7 @@ This example uses 2D inputs. A 3D call needs all four models shaped `[nx,ny,nz]`
 (vti-notes)=
 ### Notes
 
-- Native supports CPU/CUDA FP32 full/boundary; native CUDA requires the default stream and one first-order backward per forward. Native CPU supports retained first-order backward. Source gradients, higher-order derivatives, AMP, CUDA graphs, custom streams, and public initial/final states are unsupported.
+- Native supports CPU/CUDA FP32 full/boundary; native CUDA launches on the current PyTorch stream and permits one first-order backward per forward. Native CPU supports retained first-order backward. Source gradients, higher-order derivatives, AMP, CUDA graphs, and public initial/final states are unsupported.
 - CFL time substeps cannot compensate for inadequate spatial sampling. Spatial-resolution warnings are diagnostics, not certificates of accuracy or stability.
 - For DataParallel, place the complete model in a Module and split acquisition inputs only along the shot dimension; see [Multi-GPU introduction](inversion/dataparallel.md).
 - Interface checks do not rerun numerical or performance acceptance. Backend-specific evidence and untested hardware limits are recorded in the [source validation report](https://github.com/StarrMoonn/StarWave/blob/7145b5306af11615eb50c28a9ef64bb991a0bd97/docs/development/VTI_CPU_TORCH_SAMPLING_20261028.md); no blanket GPU or long-run convergence guarantee is implied.
@@ -1337,9 +1409,9 @@ for value in (vp, epsilon, delta, theta, source):
 :type storage_path: `str`
 :param storage_compression: **Default `False`.** Lossy intermediate compression for native full mode; may change material gradients. Boundary and Python backends reject True. Torch accepts False only.
 :type storage_compression: `bool`
-:param memory: **Default `'full'`.** StarWave keyword-only extension. `"full"` stores volume histories; `"boundary"` uses CUDA boundary storage and reconstruction. Both support 2D/3D and orders 2/4/6/8. Unsupported combinations fail rather than silently falling back to full. Torch additionally supports checkpoint only through backend="torch"; Torch boundary is unsupported.
+:param memory: **Default `'full'`.** StarWave keyword-only extension. `"full"` stores volume histories; `"boundary"` uses native CPU/CUDA boundary storage and reconstruction. Both support 2D/3D and orders 2/4/6/8. Unsupported combinations fail rather than silently falling back to full. Torch additionally supports checkpoint only through backend="torch"; Torch boundary is unsupported.
 :type memory: `Literal['full', 'boundary', 'checkpoint']`
-:param backend: **Default `None`; keyword-only.** None preserves native behavior and never automatically selects Torch. `'cuda'` explicitly requires CUDA models; `'torch'` selects CPU/CUDA tensor propagation and autograd. Device follows inputs without implicit model transfer. `'cpu'` and MPS are rejected. Explicitly select full/checkpoint for scalar/VRZ/VTI Torch calls.
+:param backend: **Default `None`; keyword-only.** None selects native CPU/CUDA according to the model device. `'native_cpu'` explicitly requires CPU models; `'cuda'` explicitly requires CUDA models; `'torch'` selects CPU/CUDA tensor propagation and autograd. Device follows inputs without implicit model transfer. `'cpu'` and MPS are rejected. Explicitly select full/checkpoint for scalar/VRZ/VTI Torch calls.
 :type backend: `str | None`
 :param execution: **Default `'eager'`; keyword-only.** Torch accepts `'eager'` or `'compile'`. Compile uses PyTorch Inductor/AOTAutograd and raises on failure without eager fallback. Native propagation only accepts eager.
 :type execution: `str`
@@ -1362,7 +1434,7 @@ Materials may be shared or per shot; sources and records have shapes `[B,S,T]` a
 
 Sources y/x (and z in 3D) are force densities; source p is a pressure rate. Receivers y/x/z record velocity; receiver p records minus the mean normal stress. Nominal pressure samples are at `t*dt`, and velocity samples at `(t-0.5)*dt`. CFL subdivision uses the internal half-step and FFT resampling without a separate half-step retiming operation. Do not reuse scalar's forcing or recording clock as the elastic contract.
 
-For a top-zero face, the first model axis is the depth axis. The improved-vacuum preparation replaces row 0 lambda, mu and buoyancy by fixed zeros without modifying caller tensors; their material gradients on that row are zero. The first solid stress row is row 1, with normal-velocity interface buoyancy following the vacuum/solid averaging. Normal body-force sources at the staggered interface remain allowed; pressure sources in the vacuum row are rejected. This is not a collocated clamp of every traction on the first solid row or arbitrary topography. Top-zero requires positive buoyancy below row 0 and rejects `survey_pad`, `origin` and every supplied initial field. Native CUDA full/boundary, native CPU full and Torch full/checkpoint retain their individual restrictions. All-positive PML retains the existing route, including caller-provided vacuum materials; no source/receiver index shift is added.
+For a top-zero face, the first model axis is the depth axis. The improved-vacuum preparation replaces row 0 lambda, mu and buoyancy by fixed zeros without modifying caller tensors; their material gradients on that row are zero. The first solid stress row is row 1, with normal-velocity interface buoyancy following the vacuum/solid averaging. Normal body-force sources at the staggered interface remain allowed; pressure sources in the vacuum row are rejected. This is not a collocated clamp of every traction on the first solid row or arbitrary topography. Top-zero requires positive buoyancy below row 0 and rejects `survey_pad`, `origin` and every supplied initial field. Native CPU/CUDA full/boundary and Torch full/checkpoint retain their individual restrictions. All-positive PML retains the existing route, including caller-provided vacuum materials; no source/receiver index shift is added.
 
 (elastic-returns)=
 ### Complete return order
@@ -1396,7 +1468,7 @@ For the reconstruction order, material gradients and storage formulas, see {ref}
 
 - `memory="full"` is the default, supporting 2D/3D CPU/float32 (native CUDA; Torch CPU/CUDA)/float64. Native `storage_mode="device"` stores histories on the current device; `"cpu"` uses host storage for CUDA and is normalized to device storage for CPU models; `"disk"` uses storage_path. `storage_compression=True` is lossy.
 - `storage_mode="none"` disables propagation-history contributions to material gradients and cannot provide full material gradients for inversion. Material-dependent force-source scaling can still contribute partial gradients. Trainable materials trigger a warning; source/initial-state gradients are a separate path.
-- `memory="boundary"` is a StarWave extension: CUDA only, with `python_backend=False`, `storage_mode="device"` and `storage_compression=False`. Every cropped physical extent must exceed accuracy; active staggered buoyancy must be nonzero when its gradient is requested, except the fixed top-vacuum tangential slots of the top-zero preparation. CPU, offload and compression are unsupported, with no automatic full fallback. Memory/speed benefits depend on domain shape, PML and sampling.
+- `memory="boundary"` is a StarWave extension: native CPU/CUDA, with `python_backend=False`, `storage_mode="device"` and `storage_compression=False`. Every cropped physical extent must exceed accuracy; active staggered buoyancy must be nonzero when its gradient is requested, except the fixed top-vacuum tangential slots of the top-zero preparation. Offload and compression are unsupported, with no automatic full fallback. Memory/speed benefits depend on domain shape, PML and sampling.
 - When material gradients are active, the interval must divide user_nt. Otherwise the effective interval is 1. The native stride is CFL ratio times the effective interval; the forward still propagates every step.
 - Ordinary backward releases tensor histories saved by autograd; retaining a graph can extend their lifetime. Disk temporary files live with the corresponding output/loss graph. Log detached values, and do not delete files still needed for backward.
 
@@ -1405,7 +1477,7 @@ Torch supports full/checkpoint with `model_gradient_sampling_interval=1`, `forwa
 (elastic-examples)=
 ### Minimal example
 
-With [StarWave 4.0.0 installed](installation.md) and logical CUDA device 0 available, this builds a `[depth,horizontal]` model and applies force along depth. It demonstrates vp/vs/rho → explicit conversion → elastic → a first-order Vs gradient. This documentation update did not execute the GPU example; it is not a numerical or convergence acceptance test.
+With [StarWave v10.4.0 installed](installation.md) and logical CUDA device 0 available, this builds a `[depth,horizontal]` model and applies force along depth. It demonstrates vp/vs/rho → explicit conversion → elastic → a first-order Vs gradient. This documentation update did not execute the GPU example; it is not a numerical or convergence acceptance test.
 
 ```python
 import torch
@@ -1439,7 +1511,7 @@ loss.backward()
 assert vs.grad is not None
 ```
 
-For native CPU, build its matching library, change device to `torch.device("cpu")` and use `memory="full"`; `starwave.prepare_elastic()` is optional. Build 3D models in `[z,y,x]` order; if the first axis is depth, a vertical force uses z, coordinates have a final dimension of 3, and p/z/y/x records are `outputs[-4:]`.
+For native CPU, use its matching library, change device to `torch.device("cpu")` and select `backend="native_cpu"` with full or boundary memory; `starwave.prepare_elastic()` is optional. Build 3D models in `[z,y,x]` order; if the first axis is depth, a vertical force uses z, coordinates have a final dimension of 3, and p/z/y/x records are `outputs[-4:]`.
 
 (elastic-notes)=
 ### Notes
@@ -1481,6 +1553,65 @@ For native CPU, build its matching library, change device to `torch.device("cpu"
 ```
 
 Forward algebra is `lamb=(vp**2-2*vs**2)*rho`, `mu=vs**2*rho`, and `buoyancy=rho/(rho**2+eps)`. The inverse first computes `vs=sqrt(mu*buoyancy)`, then `vp=sqrt(lamb*buoyancy+2*vs**2)` and `rho=buoyancy/(buoyancy**2+eps)`. The regularizer makes round trips generally approximate; squaring loses negative velocity signs. PyTorch broadcasting is preserved, but the helpers do not repair physical signs, clamp square-root inputs, detach or mutate inputs. The propagator still requires matching spatial shapes.
+
+(elastic-tti)=
+## Elastic TTI Function
+
+Full 2D elastic P–SV in `[x,z]`, not pseudo-acoustic TTI. Six trainable fields `vp,vs,rho,epsilon,delta,theta`; require `vp>vs>0`, positive density, positive Thomsen radicand and positive-definite in-plane stiffness. No fluid cells, 3D or SH. Normal stresses are on nodes, velocity components on corresponding half cells, shear on the doubly staggered grid. Source is isotropic stress rate; pressure is minus half the normal-stress sum.
+
+Native CPU/CUDA and Torch support full/boundary (default); **checkpoint is not supported**. Native eager, Torch eager/compile. `accuracy=2/4/6/8`; `coupling_order=2/4` limits smooth-interior spatial order to min(accuracy,coupling_order), time order two. Flat free surface currently requires accuracy=2 and coupling_order=2. No legacy `grid` or `checkpoint_interval` argument.
+
+```{py:function} starwave.elastic_tti(vp, vs, rho, epsilon, delta, theta, grid_spacing, dt, *, source_amplitudes, source_locations, receiver_locations, accuracy=4, coupling_order=2, pml_freq=25.0, pml_width=20, boundary_buffer=5, memory='boundary', max_vel=None, backend=None, execution='eager', compile_steps=1, receiver_component='pressure', return_wavefield=False, free_surface=False, freq_taper_frac=0.0, time_pad_frac=0.0, time_taper=False)
+
+:param vp: **Required.** Positive reference phase Vp, m/s; trainable.
+:param vs: **Required.** Positive shear velocity, m/s, strictly below Vp.
+:param rho: **Required.** Positive density, kg/m³.
+:param epsilon: **Required.** Thomsen epsilon, dimensionless.
+:param delta: **Required.** Thomsen delta, dimensionless.
+:param theta: **Required.** Tilt in radians, from +z toward +x.
+:param grid_spacing: **Required.** Positive scalar or axis-ordered spacings in metres.
+:param dt: **Required.** Input sampling interval in seconds.
+:param source_amplitudes: **Required.** Source tensor [shot,source,time]. Use the equation-specific forcing units.
+:param source_locations: **Required.** Integer physical-grid source indices, [shot,source,D].
+:param receiver_locations: **Required.** Integer physical-grid receiver indices, [shot,receiver,D].
+:param accuracy: **Default `4`.** Spatial FD order 2, 4, 6 or 8.
+:param coupling_order: **Default `2`.** Constitutive interpolation order: 2 or 4, independent of accuracy.
+:param pml_freq: **Default `25.0`.** Positive PML reference frequency, Hz.
+:param pml_width: **Default `20`.** Nonnegative scalar PML width in cells. Use free_surface=True for a flat traction-free top, not a zero entry in a face-width list.
+:param boundary_buffer: **Default `5`.** Boundary reconstruction buffer in cells.
+:param memory: **Default `'boundary'`.** History mode, as specified in the backend table below.
+:param max_vel: **Default `None`.** Fixed covering velocity bound; see the equation-specific stability rule.
+:param backend: **Default `None`.** Explicit implementation selector; no silent fallback.
+:param execution: **Default `'eager'`.** Torch eager/compile; native eager only.
+:param compile_steps: **Default `1`.** Positive internal steps per compiled block; native accepts 1.
+:param receiver_component: **Default `'pressure'`.** One of vx, vz, sxx, szz, sxz or pressure.
+:param return_wavefield: **Default `False`.** If true, prepend terminal physical [5,shot,x,z] field.
+:param free_surface: **Default `False`.** Flat free surface; currently accuracy=2 and coupling_order=2.
+:param freq_taper_frac: **Default `0.0`.** Frequency taper fraction for temporal resampling.
+:param time_pad_frac: **Default `0.0`.** Time padding fraction for temporal resampling.
+:param time_taper: **Default `False`.** Optional time taper for temporal resampling.
+:returns: `(records,)` or `(terminal_wavefield, records)` with return_wavefield=True.
+```
+
+```python
+import torch
+import starwave
+vp = torch.full((24, 24), 2500., dtype=torch.float64, requires_grad=True)
+vs = torch.full_like(vp, 1200.)
+rho = torch.full_like(vp, 2000.)
+epsilon, delta, theta = (torch.zeros_like(vp) for _ in range(3))
+s = torch.zeros((1, 1, 20), dtype=vp.dtype)
+s[..., 2] = 1.0
+src = torch.tensor([[[12, 10]]])
+rec = torch.tensor([[[12, 10], [13, 10]]])
+records, = starwave.elastic_tti(vp, vs, rho, epsilon, delta, theta,
+    (10., 10.), .0002, source_amplitudes=s, source_locations=src,
+    receiver_locations=rec, accuracy=2, coupling_order=2, pml_width=4,
+    max_vel=None, backend="torch", memory="full")
+records.square().mean().backward()
+```
+
+See [Elastic TTI release-source API](https://github.com/StarrMoonn/StarWave/blob/6fc1638c9e1199391fb5f8f76218c799dca850d3/docs/reference/ELASTIC_TTI_API.md).
 
 (elastic-vrr-api)=
 ## Elastic VRR Function
@@ -1583,15 +1714,15 @@ See the [runnable CPU forward/backward example and backend/build limits](example
 
 `starwave.visco_gsls` is the viscoacoustic entry point; single-mechanism compatibility uses `mode="sls_compat", n_mechanisms=1`. Standalone SLS APIs remain removed. See [Status](status.md) and [installation](installation.md) for publication channels.
 
-Supported: fixed spatially varying density, float32/float64, and first-order Vp/Q/source/provider-parameter gradients. Native CPU/CUDA support full/checkpoint; explicit Torch supports full/checkpoint and eager/compile. All main propagators gain execution options while native defaults remain unchanged; see the [PyTorch backend](pytorch-backend.md).
+Supported: spatially varying density, float32/float64, and first-order Vp/Q/rho/source/provider-parameter gradients. Native CPU/CUDA support full/checkpoint; explicit Torch supports full/checkpoint and eager/compile. All main propagators gain execution options while native defaults remain unchanged; see the [PyTorch backend](pytorch-backend.md).
 
 ```{py:function} starwave.visco_gsls(vp: torch.Tensor, q: torch.Tensor, rho: torch.Tensor, grid_spacing: float | int | list[float] | tuple[float, float], dt: float | int, *, source_amplitudes: torch.Tensor, source_locations: torch.Tensor, receiver_locations: torch.Tensor, f_ref: float | int, accuracy: int=4, pml_width: int | list[int] | tuple[int, int]=20, memory: str='full', max_vel: float | int | None=None, backend: str='cuda', mode: str='hao1', frequency_band: tuple[float, float] | list[float] | None=None, n_mechanisms: int | None=None, fit_tolerance: float | int | None=0.05, strict: bool=False, material_model: Callable | None=None, checkpoint_interval: int | None=None, execution: str='eager', compile_steps: int=1) -> tuple[torch.Tensor]
 
-:param vp: **Required; positional-or-keyword.** Positive finite float32/64 tensor `[z,x]`; phase speed at f_ref, m/s; optionally trainable
+:param vp: **Required; positional-or-keyword.** Positive finite float32/64 tensor `[n0,n1]`; phase speed at f_ref, m/s; optionally trainable
 :type vp: `torch.Tensor`
-:param q: **Required; positional-or-keyword.** Matching positive tensor `[z,x]`, including +infinity. `hao1` (default): paper nominal Q0, not exact Qref; passivity Q0>S. `band_fit`: spatial fitting target, not exact Qref. `sls_compat`: exact modulus Q at f_ref. Optionally trainable
+:param q: **Required; positional-or-keyword.** Matching positive tensor `[n0,n1]`, including +infinity. `hao1` (default): paper nominal Q0, not exact Qref; passivity Q0>S. `band_fit`: spatial fitting target, not exact Qref. `sls_compat`: exact modulus Q at f_ref. Optionally trainable
 :type q: `torch.Tensor`
-:param rho: **Required; positional-or-keyword.** Matching fixed positive finite density tensor, kg/m³; spatial variation supported, `requires_grad=True` rejected
+:param rho: **Required; positional-or-keyword.** Matching positive finite density tensor, kg/m³, with representable reciprocal; spatial variation and first-order gradients supported
 :type rho: `torch.Tensor`
 :param grid_spacing: **Required; positional-or-keyword.** Positive scalar or model-axis pair, `(dz,dx)` for `[z,x]` and `(dx,dz)` for `[x,z]`, in metres.
 :type grid_spacing: `float | int | list[float] | tuple[float, float]`
@@ -1653,9 +1784,9 @@ The first five parameters are positional-or-keyword; all others are keyword-only
 <!-- api-doc:visco_gsls:parameters:start -->
 | Parameter | Calling kind | Default when omitted | Type, shape and units | Purpose and behavior | Allowed values, rejections and limits |
 |---|---|---|---|---|---|
-| `vp` | `positional-or-keyword` | `required` | Tensor [nz,nx]; m/s | Reference phase speed| Positive finite float32/64 tensor `[z,x]`; phase speed at f_ref, m/s; optionally trainable |
-| `q` | `positional-or-keyword` | `required` | Tensor [nz,nx]; dimensionless | Mode-specific Q| Matching positive tensor `[z,x]`, including +infinity. `hao1` (default): paper nominal Q0, not exact Qref; passivity Q0>S. `band_fit`: spatial fitting target, not exact Qref. `sls_compat`: exact modulus Q at f_ref. Optionally trainable |
-| `rho` | `positional-or-keyword` | `required` | Tensor [nz,nx]; kg/m³ | Fixed density| Matching fixed positive finite density tensor, kg/m³; spatial variation supported, `requires_grad=True` rejected |
+| `vp` | `positional-or-keyword` | `required` | Tensor [n0,n1]; m/s | Reference phase speed| Positive finite float32/64 tensor `[n0,n1]`; phase speed at f_ref, m/s; optionally trainable |
+| `q` | `positional-or-keyword` | `required` | Tensor [n0,n1]; dimensionless | Mode-specific Q| Matching positive tensor `[n0,n1]`, including +infinity. `hao1` (default): paper nominal Q0, not exact Qref; passivity Q0>S. `band_fit`: spatial fitting target, not exact Qref. `sls_compat`: exact modulus Q at f_ref. Optionally trainable |
+| `rho` | `positional-or-keyword` | `required` | Tensor [n0,n1]; kg/m³ | Density| Matching positive finite density tensor, kg/m³, with representable reciprocal; spatial variation and first-order gradients supported |
 | `grid_spacing` | `positional-or-keyword` | `required` | real or pair; m | Grid spacing| Positive scalar or a model-axis pair in metres |
 | `dt` | `positional-or-keyword` | `required` | real; s | Fixed time step| Positive seconds; conservative CFL guard uses unrelaxed speed and density contrast; no resampling |
 | `source_amplitudes` | `keyword-only` | `required` | Tensor [B,S,T]; Pa/m² | Second-order forcing| Matching float tensor `[shot,source,time]`; second-order forcing Pa/m²; optional gradients |
@@ -1698,9 +1829,9 @@ Migration from standalone SLS requires both mode and mechanism count; changing o
 (visco-gsls-physics)=
 ### Source, coordinates, sampling and input domain
 
-Models may use `[z,x]` or `[x,z]` order, with both extents at least two. All three models and sources must share dtype/device. CPU/CUDA float32/64 strided tensors and noncontiguous views are supported; contiguous copies retain autograd chains. Model/source dtype and device are not implicitly changed. Density is fixed, positive and finite, with a representable reciprocal. Only Q may contain +inf.
+Models may use `[z,x]` or `[x,z]` order, with both extents at least two. All three models and sources must share dtype/device. CPU/CUDA float32/64 strided tensors and noncontiguous views are supported; contiguous copies retain autograd chains. Model/source dtype and device are not implicitly changed. Density is positive and finite, with a representable reciprocal, and may be trainable. Only Q may contain +inf.
 
-Geometry must explicitly have shapes `[B,S,2]` and `[B,R,2]`, with integer `[z,x]` cell indices inside the original unpadded model. Omitted source dimensions and out-of-domain points are rejected. Coordinates are copied to the model device as int64. Coincident sources add; repeated receivers repeat samples and accumulate cotangents during backward. B, S, R and T must each be at least one.
+Geometry must explicitly have shapes `[B,S,2]` and `[B,R,2]`, with integer cell indices in the chosen model-axis order inside the original unpadded model. Omitted source dimensions and out-of-domain points are rejected. Coordinates are copied to the model device as int64. Coincident sources add; repeated receivers repeat samples and accumulate cotangents during backward. B, S, R and T must each be at least one.
 
 Sources are second-order forcing in Pa/m²; the pressure update contains `-dt**2*c_rel2*forcing`. The first source update has half weight for zero initial pressure and pressure time derivative. There is no hidden cell-volume factor; a Pa/s pressure-rate source cannot be substituted without conversion.
 
@@ -1709,12 +1840,15 @@ Records sample pre-update `p[n]` at `t=n*dt`, for T samples. The first sample is
 (visco-gsls-gradients)=
 ### Gradients, padding and PML
 
-- Vp, Q, source and provider closure parameters may be trained independently or together; only first-order propagation derivatives are supported. Density, geometry, dt, spacing, FD and CPML settings are fixed.
+- Vp, Q, rho, source and provider closure parameters may be trained independently or together; only first-order propagation derivatives are supported. Geometry, dt, spacing, FD and CPML settings are fixed.
 - Replicate padding produces `[nz+top+bottom,nx+left+right]`; a positive `(z,x)` pair uses symmetric opposite faces, while top-zero has no top PML extension. Its complete transpose accumulates padded sensitivities into original edges and corners rather than using crop-backward. Model dependence of the source c_rel2 factor remains in the gradient chain.
-- The low-depth-zero list (e.g. `[0,bottom,left,right]` for `[z,x]`) enforces `p(z=0)=0`: pressure is extended oddly and vertical face fields evenly, with divergence the exact negative transpose of the gradient. The same pair applies to relaxation and CPML states. Sources must have z>=1 and surface pressure receivers are zero; every material mode remains available with fixed rho. Other zero-face/no-PML requests are rejected. CPML damping, alpha and the velocity envelope remain fixed numerical setup; no dissipative boundary reconstruction is introduced.
+- The low-depth-zero list (e.g. `[0,bottom,left,right]` for `[z,x]`) enforces `p(z=0)=0`: pressure is extended oddly and vertical face fields evenly, with divergence the exact negative transpose of the gradient. The same pair applies to relaxation and CPML states. Sources must have z>=1 and surface pressure receivers are zero; every material mode remains available. Other zero-face/no-PML requests are rejected. CPML damping, alpha and the velocity envelope remain fixed numerical setup; no dissipative boundary reconstruction is introduced.
 - With gradients enabled and nonzero PML, trainable Vp/Q or any trainable material output (including provider closure parameters) requires explicit fixed max_vel covering `sqrt(c_rel2*(1+strength.sum(0)))`, not merely Vp. Keep the same envelope across optimization steps and paired finite differences.
 - Forward-only or source-only gradients can use max_vel=None; the inferred envelope is detached from autograd. Too-small explicit envelopes raise.
 - Every forward has independent state/history. Loss, normalization, masks, batching and optimizers belong to the caller. There is no implicit clipping, shot reduction, dt repair or NaN replacement; invalid coefficients and nonfinite inputs/receiver cotangents raise.
+
+
+**Density gradients (v10.4.0).** Native full adds a nodal divergence (shared with the Q path) and two corrected face derivatives only when rho is trainable; fixed rho avoids these histories and correlations. Uniformly scaling all densities leaves pressure unchanged for this forcing, so independent density inversion needs a reference scale or other information. The fixed-Q preparation below can be used with conventional GSLS too.
 
 (visco-gsls-stability)=
 ### Time-step guard
@@ -1766,7 +1900,7 @@ nz, nx, nt = 12, 16, 80
 vp = torch.full((nz, nx), 1800.0, dtype=dtype, requires_grad=True)
 q = torch.full((nz, nx), 40.0, dtype=dtype, requires_grad=True)
 depth = torch.linspace(0.0, 1.0, nz, dtype=dtype)
-rho = (1800.0 + 200.0 * depth[:, None]).expand(nz, nx).contiguous()
+rho = (1800.0 + 200.0 * depth[:, None]).expand(nz, nx).contiguous().requires_grad_()
 dt = 0.0005
 t = torch.arange(nt, dtype=dtype) * dt
 a = torch.pi * 18.0 * (t - 0.02)
@@ -1790,7 +1924,7 @@ assert records.shape == (1, 3, nt)
 assert torch.isfinite(records).all()
 assert torch.count_nonzero(records[..., 0]) == 0
 records.square().mean().backward()
-for grad in (vp.grad, q.grad, source.grad):
+for grad in (vp.grad, q.grad, rho.grad, source.grad):
     assert grad is not None and torch.isfinite(grad).all()
 assert torch.count_nonzero(source.grad[..., -1]) == 0
 ```
@@ -1935,15 +2069,15 @@ starwave.prepare_visco_gsls(backend="native_cpu", device=None)
 starwave.prepare_visco_gsls(backend="cuda", device="cuda:0")
 ```
 
-Build explicitly from a complete authorized V19 source checkout using an installed Torch-compatible toolchain:
+Build explicitly from a matching complete v10.4.0 source checkout using an installed Torch-compatible toolchain:
 
 ```bash
 # Current dev: core/elastic/GSLS/Born; replace 80 with the actual target SM.
 python compile_all.py --arch 80
 # GSLS CUDA only:
-python compile_visco_gsls.py --arch 80
+python compile_all.py --backend cuda --equation visco_gsls --arch 80
 # Separate native CPU library:
-python compile_visco_gsls.py --backend cpu
+python compile_all.py --backend cpu --equation visco_gsls
 ```
 
 
@@ -1956,18 +2090,131 @@ CUDA numerical correctness, actual multi-GPU execution, long FWI and performance
 (visco-gsls-references)=
 ### Scope and references
 
-Unsupported: 3D, rho gradients, trainable PML/dt, boundary reconstruction, initial-state inputs, final-state returns, arbitrary-face free surfaces/topography, compression, illumination, AMP, CUDA graphs and supported higher-order propagation derivatives. Incidental higher-order Torch-graph behavior is not a contract.
+Unsupported: 3D, trainable PML/dt, boundary reconstruction, initial-state inputs, final-state returns, arbitrary-face free surfaces/topography, compression, illumination, AMP, CUDA graphs and supported higher-order propagation derivatives. Incidental higher-order Torch-graph behavior is not a contract.
 
 - Hao & Greenhalgh (2021), “Nearly constant Q models of the generalized standard linear solid type and the corresponding wave equations”, GEOPHYSICS 86(4), T239–T260. [DOI](https://doi.org/10.1190/geo2020-0548.1).
 
 The paper describes the physical model. This API follows the source sign, reference-phase normalization, discrete sampling, PML, padding and adjoint contracts above; bitwise agreement with other implementations is not claimed. See [inversion](inversion/fwi.md) for general objective organization. Historical SLS experiments are not current GSLS execution evidence.
 
+(gsls-vr)=
+## GSLS VRR / VRZ Functions
+
+The v10.4.0 CUDA-only 2D viscoacoustic imaging interfaces share the GSLS memory-variable propagation with independent reflectivity or impedance parameters. All fields use `[x,z]`; Vp is reference phase speed at `f_ref`. For VRR `sampling="edges"`, Rx and Rz have shapes `[nx-1,nz]` and `[nx,nz-1]`, measured in 1/m; each is half the adjacent log-impedance difference divided by spacing. `sampling="nodes"` accepts two full-sized arrays and integrates with the trapezoid rule. For VRZ supply exactly one of independent positive Z or fixed positive density; fixed density implies Z=Vp*rho at each call. VRZ requires edge sampling. Free Rx/Rz need not define a scalar impedance. Unlike ordinary GSLS, VRZ does not optimize an independent density tensor.
+
+Native CUDA float32/64; full/checkpoint only, no CPU/Torch fallback, boundary reconstruction, custom material callbacks, double backward or graph capture. The ordinary GSLS modes/time/PML rules apply, with the same fixed unrelaxed-velocity constraint for material gradients. The standard result is `(records,)`; `return_vjp=True` instead returns `(records, pullback)`. The pullback accepts a finite records-shaped cotangent and returns a fixed-position tuple: VRR `(dvp,dq,drx,drz,dsource)`; independent impedance VRZ `(dvp,dq,dZ,dsource)`; fixed-density VRZ `(dvp_at_fixed_density,dq,dsource)`. `vjp_inputs` selects a nonempty subset by exact names (`vp`, `q`, `source_amplitudes` plus independent reflectivity or impedance names); omitted entries are None. Fixed-density Vp includes the Z chain rule. An explicit VJP does not require a wavefield autograd graph.
+
+```{py:function} starwave.visco_gsls_vrr(vp, q, grid_spacing, dt, *, rx, rz, source_amplitudes, source_locations, receiver_locations, f_ref, accuracy=4, pml_width=20, memory='full', max_vel=None, backend='cuda', mode='hao1', frequency_band=None, n_mechanisms=None, fit_tolerance=0.05, strict=False, checkpoint_interval=None, sampling='edges', return_vjp=False, vjp_inputs=None, material_model=None)
+
+:param vp: **Required.** Positive reference phase Vp, m/s; trainable.
+:param q: **Required.** Positive Q field; +inf is lossless.
+:param grid_spacing: **Required.** Positive scalar or axis-ordered spacings in metres.
+:param dt: **Required.** Input sampling interval in seconds.
+:param rx: **Required.** Signed x-direction reflectivity, 1/m. Shape follows the selected edge/node sampling layout.
+:param rz: **Required.** Signed z-direction reflectivity, 1/m. Shape follows the selected edge/node sampling layout.
+:param source_amplitudes: **Required.** Source tensor [shot,source,time]. Use the equation-specific forcing units.
+:param source_locations: **Required.** Integer physical-grid source indices, [shot,source,D].
+:param receiver_locations: **Required.** Integer physical-grid receiver indices, [shot,receiver,D].
+:param f_ref: **Required.** Phase-reference frequency in Hz.
+:param accuracy: **Default `4`.** Spatial FD order 2, 4, 6 or 8.
+:param pml_width: **Default `20`.** PML widths in cells ordered by model axes; see the boundary rules below.
+:param memory: **Default `'full'`.** History mode, as specified in the backend table below.
+:param max_vel: **Default `None`.** Fixed covering velocity bound; see the equation-specific stability rule.
+:param backend: **Default `'cuda'`.** Explicit implementation selector; no silent fallback.
+:param mode: **Default `'hao1'`.** hao1, band_fit or sls_compat; see the GSLS mode table.
+:param frequency_band: **Default `None`.** Explicit design or fitting band (Hz), depending on mode.
+:param n_mechanisms: **Default `None`.** Mode-specific mechanism count.
+:param fit_tolerance: **Default `0.05`.** Relative inverse-Q fit tolerance; fixed preparation validates strictly.
+:param strict: **Default `False`.** Raise instead of warn when fitting error exceeds tolerance.
+:param checkpoint_interval: **Default `None`.** Optional positive replay segment length, only for checkpoint memory.
+:param sampling: **Default `'edges'`.** edges (default) or nodes; see shape conventions below.
+:param return_vjp: **Default `False`.** Return records and explicit first-order pullback instead of the standard one-tuple.
+:param vjp_inputs: **Default `None`.** Optional nonempty sequence of distinct requested names with return_vjp=True.
+:param material_model: **Default `None`.** A fixed-Q prepared band_fit object from prepare_fixed_band_fit; omit for trainable Q.
+:returns: Records tuple or records and first-order pullback as above.
+```
+
+```{py:function} starwave.visco_gsls_vrz(vp, q, grid_spacing, dt, *, impedance=None, density=None, return_vjp=False, vjp_inputs=None, **kwargs)
+
+:param vp: **Required.** Positive reference phase Vp, m/s; trainable.
+:param q: **Required.** Positive Q field; +inf is lossless.
+:param grid_spacing: **Required.** Positive scalar or axis-ordered spacings in metres.
+:param dt: **Required.** Input sampling interval in seconds.
+:param impedance: **Default `None`.** Positive independent reference impedance Z; exactly one of impedance or density.
+:param density: **Default `None`.** Fixed positive density used to compute Z=vp*density; exactly one of density or impedance.
+:param return_vjp: **Default `False`.** Return records and explicit first-order pullback instead of the standard one-tuple.
+:param vjp_inputs: **Default `None`.** Optional nonempty sequence of distinct requested names with return_vjp=True.
+:returns: Records tuple or records and first-order pullback as above.
+```
+
+```{py:function} starwave.gsls_reflectivity(impedance, grid_spacing)
+
+:param impedance: **Required.** Positive [nx,nz] reference impedance.
+:param grid_spacing: **Required.** Positive scalar or axis-ordered spacings in metres.
+:returns: Positive-edge `(rx, rz)`; CPU/CUDA tensor transform.
+```
+
+(gsls-fixed-q)=
+### Reusable fixed-Q band fit
+
+Prepare once from unpadded fixed Q outside the batch/epoch loops. The same object works in `visco_gsls`, `visco_gsls_vrr`, and `visco_gsls_vrz` with matching Q, axes, PML faces, dtype/device, dt, reference frequency, frequency band and mechanism count. It validates the fit strictly at preparation and recalibrates the current Vp at each call, preserving the velocity gradient; no global cache. Keep Q.requires_grad=False; for joint Vp/Q inversion use the ordinary differentiable built-in mode without material_model. In explicit VJP omit q from vjp_inputs. Rebuild the object whenever the numerical/material setup changes.
+
+```{py:function} starwave.visco_gsls_coefficients.prepare_fixed_band_fit(q, dt, f_ref, *, frequency_band, pml_width, n_mechanisms=3, fit_tolerance=0.05)
+
+:param q: **Required.** Positive Q field; +inf is lossless.
+:param dt: **Required.** Input sampling interval in seconds.
+:param f_ref: **Required.** Phase-reference frequency in Hz.
+:param frequency_band: **Required.** Explicit design or fitting band (Hz), depending on mode.
+:param pml_width: **Required.** PML widths in cells ordered by model axes; see the boundary rules below.
+:param n_mechanisms: **Default `3`.** Mode-specific mechanism count.
+:param fit_tolerance: **Default `0.05`.** Relative inverse-Q fit tolerance; fixed preparation validates strictly.
+:returns: Reusable prepared material provider.
+```
+
+```python
+import torch
+import starwave as sw
+from starwave.visco_gsls_coefficients import prepare_fixed_band_fit
+
+v = torch.full((65, 41), 2000., device="cuda")
+q = torch.full_like(v, 80.)
+rho = torch.full_like(v, 1900.)
+z = (v * rho).requires_grad_()
+v.requires_grad_()
+t = torch.arange(400, device=v.device) * .001
+a = (torch.pi * 12 * (t - .1)) ** 2
+options = dict(grid_spacing=(10., 10.), dt=.001, f_ref=12., accuracy=4,
+    source_amplitudes=((1-2*a)*torch.exp(-a))[None, None],
+    source_locations=torch.tensor([[[32, 5]]], device=v.device),
+    receiver_locations=torch.tensor([[[12, 5], [32, 5], [52, 5]]], device=v.device),
+    mode="band_fit", frequency_band=(1.5, 36.), n_mechanisms=4,
+    max_vel=3000., pml_width=10, memory="checkpoint",
+    checkpoint_interval=33, backend="cuda")
+material = prepare_fixed_band_fit(q, options["dt"], options["f_ref"],
+    frequency_band=options["frequency_band"], n_mechanisms=options["n_mechanisms"],
+    pml_width=options["pml_width"])
+# Reuse material outside each batch/epoch loop; update v and z independently.
+records, = sw.visco_gsls_vrz(v, q, impedance=z, material_model=material, **options)
+records.square().mean().backward()
+rx, rz = sw.gsls_reflectivity(z.detach(), options["grid_spacing"])
+with torch.no_grad():
+    d, pullback = sw.visco_gsls_vrr(v, q, rx=rx, rz=rz, material_model=material,
+        return_vjp=True, vjp_inputs=("vp", "rx", "rz"), **options)
+    gv, gq, grx, grz, gs = pullback(d)
+    assert gq is gs is None
+```
+
+See [GSLS VRR/VRZ API](https://github.com/StarrMoonn/StarWave/blob/6fc1638c9e1199391fb5f8f76218c799dca850d3/docs/reference/GSLS_VRR_API.md) and [conventional GSLS](https://github.com/StarrMoonn/StarWave/blob/6fc1638c9e1199391fb5f8f76218c799dca850d3/docs/reference/VISCO_GSLS_API.md).
+
 (gpr)=
 ## Maxwell / GPR Function
 
-Current-source addition, separate from frozen V19. Both entry points share the same validation and discrete propagation contract; the full 24-parameter signature is shown without changing the source defaults. `C0` denotes the vacuum wave speed.
+v10.4.0 exposes only `starwave.maxwell`; the old `starwave.gpr` Python alias is removed. The full 24-parameter signature remains below. `C0` denotes the vacuum wave speed.
 
-```{py:function} starwave.gpr(epsilon_r, sigma, grid_spacing, dt, source_amplitudes=None, source_locations=None, receiver_locations=None, *, nt=None, accuracy=2, pml_width=10, backend='torch', storage_mode='full', checkpoint_interval=20, initial_state=None, source_component='ez', receiver_component='ez', compile_steps=1, forward_callback=None, callback_frequency=1, callback_requires_grad=False, mu_r=1.0, pml_max_velocity=C0, model_gradient_sampling_interval=1, polarization=None)
+```{raw} html
+<span id="starwave.gpr"></span>
+```
+
+```{py:function} starwave.maxwell(epsilon_r, sigma, grid_spacing, dt, source_amplitudes=None, source_locations=None, receiver_locations=None, *, nt=None, accuracy=2, pml_width=10, backend='torch', storage_mode='full', checkpoint_interval=20, initial_state=None, source_component='ez', receiver_component='ez', compile_steps=1, forward_callback=None, callback_frequency=1, callback_requires_grad=False, mu_r=1.0, pml_max_velocity=C0, model_gradient_sampling_interval=1, polarization=None)
 
 Propagates isotropic, nondispersive Maxwell fields with voxel materials and Yee staggering. This is a tensor/autograd API, not the gprMax input-file language. The GPR contract does not change any seismic operator’s axes or defaults.
 
@@ -2023,13 +2270,7 @@ Propagates isotropic, nondispersive Maxwell fields with voxel materials and Yee 
 :rtype: `MaxwellResult`
 ```
 
-```{py:function} starwave.maxwell(epsilon_r, sigma, grid_spacing, dt, source_amplitudes=None, source_locations=None, receiver_locations=None, *, nt=None, accuracy=2, pml_width=10, backend='torch', storage_mode='full', checkpoint_interval=20, initial_state=None, source_component='ez', receiver_component='ez', compile_steps=1, forward_callback=None, callback_frequency=1, callback_requires_grad=False, mu_r=1.0, pml_max_velocity=C0, model_gradient_sampling_interval=1, polarization=None)
 
-The electromagnetic entry point has exactly the same signature, defaults, units, returns and gradient scope as {py:func}`starwave.gpr`. GPR delegates to this implementation; use either name, not both for one propagation.
-
-:returns: The same `MaxwellResult(state, receiver_amplitudes)` described above.
-:rtype: `MaxwellResult`
-```
 
 (gpr-materials)=
 ### Voxel materials, axes and Yee anchors
@@ -2097,7 +2338,7 @@ for polarization, shape, source_component, receiver_component in (
     def observe(state):
         callbacks.append((state.step, state.wavefield.square().mean()))
 
-    result = starwave.gpr(
+    result = starwave.maxwell(
         epsilon_r, sigma, grid_spacing=0.02, dt=1e-11,
         source_amplitudes=source, source_locations=src,
         receiver_locations=rec, accuracy=2, pml_width=1,
@@ -2131,7 +2372,7 @@ python compile_all.py --backend cpu --equation maxwell
 python compile_all.py --backend cuda --equation maxwell --arch 80,89
 ```
 
-`--equation gpr` is an alias for maxwell; the default `--equation all` includes Maxwell alongside the seismic components. Then start a new Python/Jupyter process and use ordinary `import starwave`, including from outside the checkout. Import binds available compiled libraries once; no manual preload, sys.path injection, source-hash gate or automatic compile/fallback is needed. Pure `torch` / `torch_compile` needs no StarWave native build; `backend='torch_compile'` and compile_steps explicitly select tensor compilation. It is not the seismic execution='compile' API. Rebuild after source changes and restart the process before native use.
+Use `--equation maxwell` (the former `gpr` alias is removed); the default `--equation all` includes Maxwell alongside the seismic components. Then start a new Python/Jupyter process and use ordinary `import starwave`, including from outside the checkout. Import binds available compiled libraries once; no manual preload, sys.path injection, source-hash gate or automatic compile/fallback is needed. Pure `torch` / `torch_compile` needs no StarWave native build; `backend='torch_compile'` and compile_steps explicitly select tensor compilation. It is not the seismic execution='compile' API. Rebuild after source changes and restart the process before native use.
 
 (gpr-scope)=
 ### Scope and source references
@@ -2206,7 +2447,7 @@ Optionally obtain the separate elastic library and validate explicit logical dev
 
 (other-exports)=
 ## Other exported names and scope
-StarWave V19 has no public `starwave.Scalar` wrapper class; `starwave.ScalarBorn` is the distinct Born module documented above. The tutorials define their own Module wrapper. Do not assume another library’s classes exist in StarWave, or add elastic state, `nt`, or storage options to scalar/VRZ/VTI calls.
+StarWave v10.4.0 has no public `starwave.Scalar` wrapper class; `starwave.ScalarBorn` is the distinct Born module documented above. The tutorials define their own Module wrapper. Do not assume another library’s classes exist in StarWave, or add elastic state, `nt`, or storage options to scalar/VRZ/VTI calls.
 
 (elastic-native-status)=
 ### starwave.elastic_native_status

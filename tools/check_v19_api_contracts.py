@@ -61,7 +61,7 @@ def main():
    if normalized(api['parameters'])!=normalized(data['apis'][name]['parameters']):errors.append('SOURCE CONTRACT CHANGED '+name)
   if old['exports']!=data['exports']:errors.append('SOURCE EXPORTS CHANGED')
  if a.docs:
-  # Keep V19 source/snapshots immutable; the manual explicitly overlays current VTI.
+  # Keep V19 source/snapshots immutable; the manual explicitly overlays current scalar, VTI, and VRR.
   from check_vti_docs import check as check_vti
   current_vti=check_vti()
   from check_scalar_dev_docs import live_contract, parse
@@ -69,6 +69,10 @@ def main():
   docs_apis=dict(data['apis'])
   docs_apis['starwave.scalar']=dict(docs_apis['starwave.scalar'],parameters=unpack(parse(live_contract(scalar)['signature'])))
   docs_apis['starwave.vti']=dict(docs_apis['starwave.vti'],parameters=unpack(ast.parse('def current'+current_vti['signature']+': pass').body[0]))
+  current=json.loads((a.docs.parent/'tools/v104_api_contract.json').read_text())['apis']
+  for name in ('vrr','vrr_reference'):
+   public='starwave.'+name
+   docs_apis[public]=dict(docs_apis[public],parameters=unpack(ast.parse('def current'+current[name]['signature']+': pass').body[0]))
   for f in [a.docs/'usage.md',a.docs/'en/usage.md']:
    if not f.exists():continue
    seen=set()

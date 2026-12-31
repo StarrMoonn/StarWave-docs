@@ -231,6 +231,8 @@ def check_torch_backend_docs(project, contracts):
 
 def check(wheel_path=None, source_root=None):
     project = Path(__file__).resolve().parents[1]
+    from check_v104_api_contract import check as check_v104
+    check_v104()  # current Usage; --source-root below remains historical
     from check_born_docs import check as check_born
     check_born(source_root)
     from check_vrr_docs import check as check_vrr

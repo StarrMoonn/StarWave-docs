@@ -86,6 +86,9 @@ USAGE_NUMBERS = USAGE_NUMBERS[:_gpr_insert] + tuple(range(75, 83)) + USAGE_NUMBE
 _vti_vrr_insert = USAGE_SECTIONS.index('tti')
 USAGE_SECTIONS = USAGE_SECTIONS[:_vti_vrr_insert] + ('vti-vrr', 'vti-vrr-conventions', 'vti-vrr-execution', 'vti-vrr-example') + USAGE_SECTIONS[_vti_vrr_insert:]
 USAGE_NUMBERS = USAGE_NUMBERS[:_vti_vrr_insert] + tuple(range(83, 87)) + USAGE_NUMBERS[_vti_vrr_insert:]
+# v10.4.0 Usage additions: reserve published numbers permanently.
+USAGE_SECTIONS += ('vrr3d', 'elastic-tti', 'gsls-vr', 'gsls-fixed-q')
+USAGE_NUMBERS += (87, 88, 89, 90)
 def usage_section_map(locale='zh'):
     """Discover named Usage sections; existing bookmark numbers never change.
 

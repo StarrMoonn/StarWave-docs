@@ -1,5 +1,7 @@
 # Usage
 
+**当前 API：[StarWave v10.4.0](https://github.com/StarrMoonn/StarWave/releases/tag/v10.4.0)。** 下列公开签名按正式发布源码核对。GitHub Release 提供 CPU、CUDA 11.8 和 CUDA 12.8（SM120）wheel；不代表新的 PyPI 发行或这些 wheel 已通过新的实卡数值验收。历史发布说明和锚点保留。
+
 ```{container} sw-page-toc
 
 **本页内容**
@@ -8,14 +10,18 @@
 - [Born Function](#born)
 - [VRZ Function](#vrz)
 - [VRR Function](#vrr)
+- [VRR3D Function](#vrr3d)
 - [VTI Function](#vti)
 - [VTI-VRR Function](#vti-vrr)
 - [qP VTI / TTI Function](#tti)
 - [Elastic Function](#elastic)
-- [GSLS Function](#visco-gsls)
-- [弹性波 VRR 函数](#elastic-vrr-api)
-- [Maxwell / GPR Function](#gpr)
 - [材料参数转换](#elastic-conversions)
+- [Elastic TTI Function](#elastic-tti)
+- [弹性波 VRR 函数](#elastic-vrr-api)
+- [GSLS Function](#visco-gsls)
+- [GSLS VRR / VRZ](#gsls-vr)
+- [Fixed-Q band fit](#gsls-fixed-q)
+- [Maxwell / GPR Function](#gpr)
 - [starwave.native_status](#native-status)
 - [starwave.prepare_native](#prepare-native)
 - [starwave.prepare_elastic](#prepare-elastic)
@@ -26,16 +32,9 @@
 <details class="sw-release-note"><summary>版本、更新与适用范围</summary>
 ```
 
-新增：[VTI-VRR 完整接口与可运行 CPU 示例](#vti-vrr)：展开式（15）、四分量接收、原生 full/boundary 与纯 Torch AD full/checkpoint。请使用匹配的当前源码，不以旧 V19 包推断可用性。
+当前新增：[GSLS VRR / VRZ](#gsls-vr)、[固定 Q 预拟合](#gsls-fixed-q)、[VRR3D](#vrr3d) 与[弹性 TTI](#elastic-tti)。旧 `starwave.gpr` 别名已移除，使用 [starwave.maxwell](#gpr)。
 
-新增：[V21 弹性 VRR 接口与可运行 CPU 示例](examples/elastic-vrr.md)。此功能需要匹配的授权 V21 源码；下文旧版本与包说明保留为历史基线，不代表当前 PyPI 可用性，也不包含弹性 VRR。 完整参考：[弹性波 VRR 函数](#elastic-vrr-api)与[参数转换](#elastic-vrr-parameters)。
-
-新增：[Maxwell / GPR 接口](#gpr)，覆盖体素材料的二维 TMz/TEz 与三维电磁传播，支持 full/checkpoint。请使用匹配的当前源码，而非冻结 V19 包基线。
-
-GSLS: [visco_gsls](#visco-gsls). VRR: [starwave.vrr](#vrr). 两者均集成于 V19 主包。
-
-
-V19 基线为冻结源码 `0.1.0.dev19`，提交 `46d32877e3336d531520a696d5f2e074e6f4ef74`，已发布为 [Release V19](https://github.com/StarrMoonn/StarWave/releases/tag/V19)。原始签名按该源码核对，包括 23 参数 Scalar API 与已集成的 `starwave.vrr`。本页 VRR/VRZ、VTI-VRR、GSLS 和 Elastic 梯度采样更新以 [v10.0.0](https://github.com/StarrMoonn/StarWave/releases/tag/v10.0.0) 为准。冻结 V19 API 契约仅作为历史兼容基线，不说明当前包的可用性。本文单独标注的新增接口请使用匹配的完整源码，不应从历史 wheel 记录推断当前 PyPI 可用性。源码、分发产物与设备验收证据分别记录。见[文档状态](status.md)与[安装](installation.md)。
+历史基线：V19 源码 `0.1.0.dev19`，提交 `46d32877e3336d531520a696d5f2e074e6f4ef74`。冻结 V19 与后续发布证据保留；以下为 v10.4.0 当前签名和行为说明。
 
 6.0.0 的内部存储和 PML 转置维护见[发布说明](release-notes.md)，二维存储变化见[scalar 说明](modeling/scalar.md)。它们不引入新的公共参数；源码升级需重新构建配套原生库。
 
@@ -55,7 +54,7 @@ V19 基线为冻结源码 `0.1.0.dev19`，提交 `46d32877e3336d531520a696d5f2e0
 
 - {py:func}`starwave.vrz`：二维变密度声学；`v` 加恰好一种 `impedance` / `density` 参数化。
 
-- {py:func}`starwave.vrr`：二维声学反射率向量；独立 `v, rx, rz` 模型场。已集成于主包。
+- {py:func}`starwave.vrr`：二维/三维声学矢量反射率；三维额外传入 `ry` 或直接调用 {py:func}`starwave.vrr3d`。
 
 - {py:func}`starwave.vti`：二维/三维声学 VTI；`vp, epsilon, delta, rho`；按所选分量顺序返回记录。
 
@@ -65,9 +64,11 @@ V19 基线为冻结源码 `0.1.0.dev19`，提交 `46d32877e3336d531520a696d5f2e0
 
 - {py:func}`starwave.elastic`：二维/三维各向同性弹性；`lamb, mu, buoyancy`；返回完整最终状态及 p/速度记录。
 
-- {py:func}`starwave.visco_gsls`：二维广义标准线性固体声学；固定可变密度，原生 full/checkpoint；详见下方 [GSLS Function](#visco-gsls)。
+- {py:func}`starwave.elastic_tti`：二维全弹性 P–SV TTI；六物性参数可独立训练。
 
-- {py:func}`starwave.gpr` / {py:func}`starwave.maxwell`：体素材料的二维 TMz/TEz 与六分量三维 Maxwell；epsilon_r、sigma 及给定 mu_r，返回完整重启态和一个 E/H 接收分量。
+- {py:func}`starwave.visco_gsls`：二维黏声 GSLS，支持 Vp/Q/密度/震源独立梯度；另见 {py:func}`starwave.visco_gsls_vrr` 与 {py:func}`starwave.visco_gsls_vrz`。
+
+- {py:func}`starwave.maxwell`：体素材料二维 TMz/TEz 或六分量三维电磁传播；返回完整重启态与选定 E/H 分量记录。
 
 符号约定：`B` 炮数、`S` 每炮源数、`R` 每炮接收点数、`T` 用户时间采样数、`D` 空间维数。源和接收点使用物理模型的整数网格下标，不是米坐标，不包含 PML 偏移。
 
@@ -114,7 +115,7 @@ V19 保留 V18 引入的 23 参数 Scalar 契约：任意零面组合（正宽�
 :type time_taper: `bool`
 :param illumination: **默认 `None`；仅关键字参数。** 二维可选的新 `ScalarIllumination` 收集器；需启用梯度且存在可训练模型。收集 detached 的源、接收与几何乘积统计；forward 后 seal，一次 backward 后 reduce。三维只接受 `None`，其它值会抛出 `NotImplementedError`。`None` 不分配照明 buffer；统计量不是精确 Hessian，也不自动预条件梯度。 Torch 或 scalar 任意面零宽时必须为 None。
 :type illumination: `ScalarIllumination | None`
-:param backend: **默认 `None`；仅关键字参数。** None 保留原生行为，不自动选择 Torch；`'cuda'` 显式要求 CUDA 模型；`'torch'` 使用 CPU/CUDA 张量正演和 autograd。设备取自输入，不自动移动模型；不接受 `'cpu'` 后端。MPS 支持 Scalar2D accuracy=4 float32；Scalar3D 不支持 MPS。scalar/VRZ/VTI 的 Torch 路径须显式选择 full/checkpoint。
+:param backend: **默认 `None`；仅关键字参数。** None 按模型设备选择原生 CPU/CUDA；`'native_cpu'` 显式要求 CPU 模型；`'cuda'` 显式要求 CUDA 模型；`'torch'` 使用 CPU/CUDA 张量正演和 autograd。设备取自输入，不自动移动模型；不接受 `'cpu'` 后端。MPS 支持 Scalar2D accuracy=4 float32；Scalar3D 不支持 MPS。scalar/VRZ/VTI 的 Torch 路径须显式选择 full/checkpoint。
 :type backend: `str | None`
 :param execution: **默认 `'eager'`；仅关键字参数。** Torch 可选 `'eager'` 或 `'compile'`；compile 使用 PyTorch Inductor/AOTAutograd，失败不回退 eager。原生仅接受 eager。
 :type execution: `str`
@@ -147,7 +148,7 @@ V19 保留 V18 引入的 23 参数 Scalar 契约：任意零面组合（正宽�
 
 速度梯度包含复制扩边的转置：buffer 和 PML 区的敏感度累加回物理边缘与角点。CFL 子步比、速度包络选择和 PML 系数在求导中固定。`k*r=1` 才对每个内部步累计速度梯度；更大步幅使用近似时间求积。原生与 Torch 后端遵循同一规则。
 
-各零宽面外部保留 `M=accuracy//2` 个固定零 ghost，不含该面的 PML/buffer。物理边缘样点仍活动，坐标不偏移。这是截断中心差分，不是奇反射：二阶的等效零平面在物理边缘之外一个网格间距；更高内部阶数不意味着奇镜像闭合或表面收敛阶。含零面时原生 full 使用完整网格历史；boundary 仍保存/重构所需面条带，不回退 full。任意零面均拒绝 illumination。原生 CUDA full/boundary 与 Torch CPU/CUDA full/checkpoint eager/compile 支持观测选项。MPS 资格仍限 Scalar2D float32、accuracy=4；未新增 MPS 设备验收。
+各零宽面外部保留 `M=accuracy//2` 个固定零 ghost，不含该面的 PML/buffer。物理边缘样点仍活动，坐标不偏移。这是截断中心差分，不是奇反射：二阶的等效零平面在物理边缘之外一个网格间距；更高内部阶数不意味着奇镜像闭合或表面收敛阶。含零面时原生 full 使用完整网格历史；boundary 仍保存/重构所需面条带，不回退 full。任意零面均拒绝 illumination。原生 CPU/CUDA full/boundary 与 Torch CPU/CUDA full/checkpoint eager/compile 支持观测选项。MPS 资格仍限 Scalar2D float32、accuracy=4；未新增 MPS 设备验收。
 
 回调状态提供 `wavefield`、`step`（整数已完成用户步）、`user_step`、`internal_step`、`internal_dt`、`step_ratio`、`dt`（internal_dt 的别名）及 `time=internal_step*internal_dt`。秒时间使用 `state.time`；CFL 比率大于 1 时 `state.step*state.dt` 不正确。比率为 2、频率为 3 时，在用户步 3,6,... / 内部步 6,12,... 后回调，并总包含最后一次更新。快照独立克隆，不传递 loss 梯度；DataParallel 中的回调闭包须自行处理并发观测记录。
 
@@ -269,7 +270,7 @@ assert torch.isfinite(source_amplitudes.grad).all()
 (scalar-notes)=
 ### 注意事项
 
-- 原生路径仅 CUDA FP32 默认 stream；每次 forward 只支持一次一阶 backward。二维和三维均支持一次一阶源梯度。高阶导数、AMP、CUDA graphs、自定义 stream、CPU 传播、公开初始/重启状态不在支持范围；可选终态物理波场不是完整状态。
+- 原生 CPU/CUDA 支持 float32 full/boundary。CUDA 在当前 PyTorch stream 上执行，每次 forward 只支持一次一阶 backward；原生 CPU 支持保留计算图的一阶 backward。二维和三维均支持一阶源梯度。高阶导数、AMP、CUDA graphs、公开初始/重启状态不在支持范围；可选终态物理波场不是完整状态。
 - 时间 CFL 子步不能弥补空间采样不足；空间分辨率警告是诊断，不是精度或稳定性证书。
 - DataParallel 应把完整模型放入 Module，只拆分炮维采集；参见[多卡入门](inversion/dataparallel.md)。
 - 源码/API 与有限 CPU 检查同用户提供的功能分支 GPU 报告分开记录。本次文档更新未重跑目标 GPU 传播，不建立合并 dev/wheel 的性能或 FWI 验收。
@@ -353,7 +354,7 @@ V19 主包包含此 API。此常密度声学 Born 算子源自 [Deepwave 0.0.27]
 :type time_taper: `bool`
 :param forward_callback: **默认 `None`；位置或关键字参数。** 可选 `common.Callback`，在正演块开始前观察状态；时钟与修改限制见下文。
 :type forward_callback: `Optional[common.Callback]`
-:param backward_callback: **默认 `None`；位置或关键字参数。** 原生 full 与原生 CUDA boundary 支持的观察回调；Python 参考与统一 Torch 后端拒绝此项。
+:param backward_callback: **默认 `None`；位置或关键字参数。** 原生 full 与原生 CPU/CUDA boundary 支持的观察回调；Python 参考与统一 Torch 后端拒绝此项。
 :type backward_callback: `Optional[common.Callback]`
 :param callback_frequency: **默认 `1`；位置或关键字参数。** 按用户采样时钟计数的正整数回调间隔，与 M 无关。
 :type callback_frequency: `int`
@@ -365,9 +366,9 @@ V19 主包包含此 API。此常密度声学 Born 算子源自 [Deepwave 0.0.27]
 :type storage_path: `str`
 :param storage_compression: **默认 `False`；位置或关键字参数。** 原生 full 历史量化，可能使模型梯度近似；其它路径要求 False。
 :type storage_compression: `bool`
-:param memory: **默认 `'full'`；仅关键字参数。** 原生 CPU：full；原生 CUDA：full/boundary；统一 Torch：full/checkpoint；旧参考路径：full。
+:param memory: **默认 `'full'`；仅关键字参数。** 原生 CPU/CUDA：full/boundary；统一 Torch：full/checkpoint；旧参考路径：full。
 :type memory: `Literal['full', 'boundary', 'checkpoint']`
-:param backend: **默认 `None`；仅关键字参数。** None 保留按输入设备选择原生实现或由 python_backend 选择旧参考路径；cuda 要求 CUDA；torch 显式使用 CPU/CUDA 张量执行。不接受 cpu/native_cpu，也不自动回退。
+:param backend: **默认 `None`；仅关键字参数。** None 保留按输入设备选择原生实现或由 python_backend 选择旧参考路径；native_cpu 要求 CPU，cuda 要求 CUDA；torch 显式使用 CPU/CUDA 张量执行。不接受 cpu 别名，也不自动回退。
 :type backend: `str | None`
 :param execution: **默认 `'eager'`；仅关键字参数。** 统一 Torch 可选 eager/compile；其它路径要求 eager。编译失败直接报错。
 :type execution: `str | None`
@@ -384,16 +385,16 @@ V19 主包包含此 API。此常密度声学 Born 算子源自 [Deepwave 0.0.27]
 
 | 选择方式 | 设备 / dtype | 内存策略 | 执行方式 |
 |---|---|---|---|
-| `backend=None`, `python_backend=False` | CPU float32/64 | `full` | native |
+| `backend=None` 使用 CPU 输入，或 `backend="native_cpu"`，`python_backend=False` | CPU float32/64 | `full`, `boundary` | native |
 | `backend=None` 使用 CUDA 输入，或 `backend="cuda"` | CUDA float32/64 | `full`, `boundary` | native |
 | `backend="torch"` | CPU/CUDA float32/64 | `full`, `checkpoint` | `eager`, `compile` |
 | `backend=None`, `python_backend="eager"/"jit"/"compile"` | CPU/CUDA float32/64 | `full` | 旧参考路径 |
 
 所有路径均支持一维/二维/三维（`1D/2D/3D`）以及 2/4/6/8 阶空间差分。模型、源与初始状态的浮点 dtype/device 必须一致。不支持 MPS、AMP、浮点模型/源/初始状态的隐式设备传输或静默回退；几何坐标可归一化到模型设备。原生/参考路径要求 `execution="eager"`、`compile_steps=1`、`checkpoint_interval=None`。统一 Torch 要求 `python_backend=False`、模型梯度间隔 1、device 存储且不压缩。分块/间隔的正整数设置拒绝 bool。`python_backend=True` 根据可用原生构建元数据中的 OpenMP 信息选择 compile/jit，不进行运行时源码哈希核验。
 
-原生 full 支持 device/cpu/disk/none 历史存储和可选量化；原生 CPU 的 cpu 历史归一化为 device 存储。压缩可能使模型梯度近似。`storage_mode="none"` 省去传播过程对模型梯度的贡献，尽管源缩放仍可能贡献部分梯度；不能以它替代完整梯度。原生 CUDA 仅支持 full 与 boundary，不支持原生 checkpoint。
+原生 full 支持 device/cpu/disk/none 历史存储和可选量化；原生 CPU 的 cpu 历史归一化为 device 存储。压缩可能使模型梯度近似。`storage_mode="none"` 省去传播过程对模型梯度的贡献，尽管源缩放仍可能贡献部分梯度；不能以它替代完整梯度。原生 CPU/CUDA 仅支持 full 与 boundary，不支持原生 checkpoint。
 
-boundary 仅支持 CUDA、device 存储且不压缩，要求裁剪后每个物理维度均大于 `accuracy`。即使采样模型梯度，也保存/重构每个内部时间步。小体积、厚 PML 或 full 历史高度抽稀时，boundary 不一定更省内存。所有原生导数仅支持一阶。
+boundary 支持原生 CPU/CUDA、device 存储且不压缩，要求裁剪后每个物理维度均大于 `accuracy`。即使采样模型梯度，也保存/重构每个内部时间步。小体积、厚 PML 或 full 历史高度抽稀时，boundary 不一定更省内存。所有原生导数仅支持一阶。
 
 Torch checkpoint 保留完整背景场/散射场/PML 状态并重放正演分段，不丢弃初始状态、源或模型梯度。首次显式编译可能较慢，错误直接抛出。Born CPU Inductor 使用局部融合限制规避已确认的反传融合问题，CUDA 保持正常融合。这是实际编译，不是 eager 回退，也不构成性能承诺。
 
@@ -424,7 +425,7 @@ Deepwave 0.0.27 的用户间隔 k 对应有效步长 `CFL_ratio * k`。本接口
 (born-callbacks)=
 ### 回调时钟与限制
 
-正演回调在分块开始前收到 `starwave.common.CallbackState`。原生 full 与原生 CUDA boundary 还支持带模型梯度视图的反传回调，Python 参考和统一 Torch 路径拒绝反传回调。Torch checkpoint 回调仅在真正的正演中执行一次，不在反传重放中重复。boundary 回调使用受检查的只读快照，修改会报错；其它路径也应仅将回调用于观察。
+正演回调在分块开始前收到 `starwave.common.CallbackState`。原生 full 与原生 CPU/CUDA boundary 还支持带模型梯度视图的反传回调，Python 参考和统一 Torch 路径拒绝反传回调。Torch checkpoint 回调仅在真正的正演中执行一次，不在反传重放中重复。boundary 回调使用受检查的只读快照，修改会报错；其它路径也应仅将回调用于观察。
 
 回调频率和 `state.step` 使用用户采样时钟，与 M 无关。`state.dt` 则是内部 CFL 时间步；子步比大于 1 时，`state.step * state.dt` 不等于物理时间。生成物理时间戳时应保留用户 dt。
 
@@ -462,9 +463,9 @@ Deepwave 0.0.27 的用户间隔 k 对应有效步长 `CFL_ratio * k`。本接口
 :type storage_path: `str`
 :param storage_compression: **默认 `False`；位置或关键字参数。** 原生 full 历史量化，可能使模型梯度近似；其它路径要求 False。
 :type storage_compression: `bool`
-:param memory: **默认 `'full'`；仅关键字参数。** 原生 CPU：full；原生 CUDA：full/boundary；统一 Torch：full/checkpoint；旧参考路径：full。
+:param memory: **默认 `'full'`；仅关键字参数。** 原生 CPU/CUDA：full/boundary；统一 Torch：full/checkpoint；旧参考路径：full。
 :type memory: `Literal['full', 'boundary', 'checkpoint']`
-:param backend: **默认 `None`；仅关键字参数。** None 保留按输入设备选择原生实现或由 python_backend 选择旧参考路径；cuda 要求 CUDA；torch 显式使用 CPU/CUDA 张量执行。不接受 cpu/native_cpu，也不自动回退。
+:param backend: **默认 `None`；仅关键字参数。** None 保留按输入设备选择原生实现或由 python_backend 选择旧参考路径；native_cpu 要求 CPU，cuda 要求 CUDA；torch 显式使用 CPU/CUDA 张量执行。不接受 cpu 别名，也不自动回退。
 :type backend: `str | None`
 :param execution: **默认 `'eager'`；仅关键字参数。** 统一 Torch 可选 eager/compile；其它路径要求 eager。编译失败直接报错。
 :type execution: `str | None`
@@ -549,15 +550,15 @@ Deepwave 0.0.27 的用户间隔 k 对应有效步长 `CFL_ratio * k`。本接口
 :type time_taper: `bool`
 :param forward_callback: **默认 `None`；位置或关键字参数。** 可选 `common.Callback`，在正演块开始前观察状态；时钟与修改限制见下文。
 :type forward_callback: `Optional[common.Callback]`
-:param backward_callback: **默认 `None`；位置或关键字参数。** 原生 full 与原生 CUDA boundary 支持的观察回调；Python 参考与统一 Torch 后端拒绝此项。
+:param backward_callback: **默认 `None`；位置或关键字参数。** 原生 full 与原生 CPU/CUDA boundary 支持的观察回调；Python 参考与统一 Torch 后端拒绝此项。
 :type backward_callback: `Optional[common.Callback]`
 :param callback_frequency: **默认 `1`；位置或关键字参数。** 按用户采样时钟计数的正整数回调间隔，与 M 无关。
 :type callback_frequency: `int`
 :param python_backend: **默认 `False`；位置或关键字参数。** 旧路径选择器 False/eager/jit/compile/True；不能与显式 cuda 或统一 torch 混用。True 根据可用原生构建的 OpenMP 元数据选择 compile 或 jit。
 :type python_backend: `Union[Literal['eager', 'jit', 'compile'], bool]`
-:param memory: **默认 `None`；仅关键字参数。** 省略或显式传入 None 均继承构造时设置，只有非 None 值才覆盖。原生 CPU：full；原生 CUDA：full/boundary；统一 Torch：full/checkpoint；旧参考路径：full。
+:param memory: **默认 `None`；仅关键字参数。** 省略或显式传入 None 均继承构造时设置，只有非 None 值才覆盖。原生 CPU/CUDA：full/boundary；统一 Torch：full/checkpoint；旧参考路径：full。
 :type memory: `str | None`
-:param backend: **默认 `None`；仅关键字参数。** 省略或显式传入 None 均继承构造时设置，只有非 None 值才覆盖。None 保留按输入设备选择原生实现或由 python_backend 选择旧参考路径；cuda 要求 CUDA；torch 显式使用 CPU/CUDA 张量执行。不接受 cpu/native_cpu，也不自动回退。
+:param backend: **默认 `None`；仅关键字参数。** 省略或显式传入 None 均继承构造时设置，只有非 None 值才覆盖。None 保留按输入设备选择原生实现或由 python_backend 选择旧参考路径；native_cpu 要求 CPU，cuda 要求 CUDA；torch 显式使用 CPU/CUDA 张量执行。不接受 cpu 别名，也不自动回退。
 :type backend: `str | None`
 :param execution: **默认 `None`；仅关键字参数。** 省略或显式传入 None 均继承构造时设置，只有非 None 值才覆盖。统一 Torch 可选 eager/compile；其它路径要求 eager。编译失败直接报错。
 :type execution: `str | None`
@@ -605,11 +606,11 @@ assert all(x.grad is not None and torch.isfinite(x.grad).all()
 ```bash
 # 已获准取得的完整 V19 源码；按实际 GPU SM 修改。
 python compile_born.py --arch 80
-# 或只构建原生 CPU full：
+# 或只构建原生 CPU full/boundary：
 python compile_born.py --cpu-only
 ```
 
-Born 已集成于主包。V19 `python compile_all.py --arch 80` 统一构建 core、elastic、GSLS、Born 与 VRR；`python compile_born.py --cpu-only` 仍可单独构建原生 CPU full。显式 Torch CPU/CUDA 无需 Born 原生库。
+Born 已集成于主包。V19 `python compile_all.py --arch 80` 统一构建 core、elastic、GSLS、Born 与 VRR；`python compile_born.py --cpu-only` 仍可单独构建原生 CPU full/boundary。显式 Torch CPU/CUDA 无需 Born 原生库。
 
 显式构建后，V19 的 `import starwave` 会加载可用的 core/elastic/Born/GSLS 库，并在返回前完成共享分派绑定。Born 可选 boundary 入口签名由对应调用路径在执行前绑定。集成的 VRR 同时准备好。普通首次并行传播无需串行预热或强制手工 prepare。导入不编译、不初始化 CUDA、不选择设备、不分配波场，也不传播。未构建库会跳过以允许受支持的纯 Torch 使用；已有但失效的库不会静默替换。构建路径应在导入前配置；更新后重新构建并重启 Python/Jupyter。运行时不监控源码/库变化，也不在每次传播时重新计算源码哈希。可选 prepare 辅助函数仍可用于显式设备检查。
 
@@ -720,10 +721,10 @@ receiver_amplitudes, = starwave.vrz(
 
 <span id="starwave_vrr.vrr"></span>
 
-```{py:function} starwave.vrr(v: torch.Tensor, grid_spacing: float | int | list[float] | tuple[float, ...], dt: float | int, *, rx: torch.Tensor, rz: torch.Tensor, source_amplitudes: torch.Tensor, source_locations: torch.Tensor, receiver_locations: torch.Tensor, accuracy: int=8, pml_freq: float | int=25.0, pml_width: int | list[int] | tuple[int, ...]=20, boundary_buffer: int=5, memory: str='boundary', max_vel: float | int | None=None, freq_taper_frac: float=0.0, time_pad_frac: float=0.0, time_taper: bool=False, backend: str='cuda', execution: str='eager', checkpoint_interval: int | None=None, compile_steps: int=1) -> tuple[torch.Tensor]
+```{py:function} starwave.vrr(v: torch.Tensor, grid_spacing: float | int | list[float] | tuple[float, ...], dt: float | int, *, rx: torch.Tensor, rz: torch.Tensor, source_amplitudes: torch.Tensor, source_locations: torch.Tensor, receiver_locations: torch.Tensor, accuracy: int=8, pml_freq: float | int=25.0, pml_width: int | list[int] | tuple[int, ...]=20, boundary_buffer: int=5, memory: str='boundary', max_vel: float | int | None=None, freq_taper_frac: float=0.0, time_pad_frac: float=0.0, time_taper: bool=False, backend: str='cuda', execution: str='eager', checkpoint_interval: int | None=None, compile_steps: int=1, ry: torch.Tensor | None=None, model_gradient_sampling_interval: int=1) -> tuple[torch.Tensor]
 
 
-VRR 在 V19 中集成为 `starwave.vrr` 与 `starwave.vrr_reference`。安装 StarWave 主包即可，无需独立 `starwave-vrr` 发行包。本公开手册仅发布 API 契约，不发布科学实现。
+二维 VRR 在 V19 中集成为 `starwave.vrr` 与 `starwave.vrr_reference`。安装 StarWave 主包即可，无需独立 `starwave-vrr` 发行包。本公开手册仅发布 API 契约，不发布科学实现。
 
 :param v: **必填。** 正有限速度 [nx,nz]，单位 m/s。 每个模型轴至少 2 格。
 :type v: `torch.Tensor`
@@ -749,7 +750,7 @@ VRR 在 V19 中集成为 `starwave.vrr` 与 `starwave.vrr_reference`。安装 St
 :type pml_width: `int | list[int] | tuple[int, ...]`
 :param boundary_buffer: **默认 `5`。** 仅关键字参数。空间网格数；至少 accuracy//2+1，包括 full 模式。
 :type boundary_buffer: `int`
-:param memory: **默认 `"boundary"`。** 仅关键字参数。CUDA：full/boundary。Torch：full/checkpoint，须显式选择。
+:param memory: **默认 `"boundary"`。** 仅关键字参数。原生 CPU/CUDA：full/boundary。Torch：full/checkpoint，须显式选择。
 :type memory: `str`
 :param max_vel: **默认 `None`。** 仅关键字参数。省略时取当前速度最大值并 detach；显式正上界须覆盖 v。
 :type max_vel: `float | int | None`
@@ -759,7 +760,7 @@ VRR 在 V19 中集成为 `starwave.vrr` 与 `starwave.vrr_reference`。安装 St
 :type time_pad_frac: `float`
 :param time_taper: **默认 `False`。** 仅关键字参数。可选重采样时间窗。
 :type time_taper: `bool`
-:param backend: **默认 `"cuda"`。** 仅关键字参数。cuda 或 torch；不自动切换后端。 拒绝 None 和 native_cpu。
+:param backend: **默认 `"cuda"`。** 仅关键字参数。cuda、native_cpu 或 torch；不自动切换后端；拒绝 None。
 :type backend: `str`
 :param execution: **默认 `"eager"`。** 仅关键字参数。Torch：eager/compile；原生 CUDA 仅接受 eager。
 :type execution: `str`
@@ -767,6 +768,10 @@ VRR 在 V19 中集成为 `starwave.vrr` 与 `starwave.vrr_reference`。安装 St
 :type checkpoint_interval: `int | None`
 :param compile_steps: **默认 `1`。** 仅关键字参数。每个编译块的内部时间步数，须为正整数；原生 CUDA 仅接受 1。
 :type compile_steps: `int`
+:param ry: **默认 `None`。** 三维 [x,y,z] 必填；二维省略。
+:type ry: `torch.Tensor | None`
+:param model_gradient_sampling_interval: **默认 `1`。** 三维输入采样间隔；二维必须为 1。
+:type model_gradient_sampling_interval: `int`
 :returns: 单元素 `(record,)` 元组；记录形状 `[B,R,T]`。使用 `result[-1]` 取出；不返回末态或照明。
 :rtype: tuple[torch.Tensor]
 ```
@@ -774,7 +779,7 @@ VRR 在 V19 中集成为 `starwave.vrr` 与 `starwave.vrr_reference`。安装 St
 (vrr-reference)=
 ### starwave.vrr_reference
 
-```{py:function} starwave.vrr_reference(v: torch.Tensor, grid_spacing: float | int | list[float] | tuple[float, ...], dt: float | int, *, rx: torch.Tensor, rz: torch.Tensor, source_amplitudes: torch.Tensor, source_locations: torch.Tensor, receiver_locations: torch.Tensor, accuracy: int=8, pml_freq: float | int=25.0, pml_width: int | list[int] | tuple[int, ...]=20, boundary_buffer: int=5, memory: str='full', max_vel: float | int | None=None, freq_taper_frac: float=0.0, time_pad_frac: float=0.0, time_taper: bool=False) -> tuple[torch.Tensor]
+```{py:function} starwave.vrr_reference(v: torch.Tensor, grid_spacing: float | int | list[float] | tuple[float, ...], dt: float | int, *, rx: torch.Tensor, rz: torch.Tensor, source_amplitudes: torch.Tensor, source_locations: torch.Tensor, receiver_locations: torch.Tensor, accuracy: int=8, pml_freq: float | int=25.0, pml_width: int | list[int] | tuple[int, ...]=20, boundary_buffer: int=5, memory: str='full', max_vel: float | int | None=None, freq_taper_frac: float=0.0, time_pad_frac: float=0.0, time_taper: bool=False, ry: torch.Tensor | None=None, model_gradient_sampling_interval: int=1) -> tuple[torch.Tensor]
 
 显式 CPU/CUDA float32/float64 张量参考实现。四类可微输入、几何、PML、源和返回约定与 `vrr` 相同，只支持 full；没有 backend、execution、checkpoint 或编译选择参数，不作为自动回退。
 
@@ -812,6 +817,10 @@ VRR 在 V19 中集成为 `starwave.vrr` 与 `starwave.vrr_reference`。安装 St
 :type time_pad_frac: `float`
 :param time_taper: **默认 `False`。** 仅关键字参数。可选重采样时间窗。
 :type time_taper: `bool`
+:param ry: **默认 `None`。** 三维 [x,y,z] 必填；二维省略。
+:type ry: `torch.Tensor | None`
+:param model_gradient_sampling_interval: **默认 `1`。** 三维输入采样间隔；二维必须为 1。
+:type model_gradient_sampling_interval: `int`
 :returns: 单元素 `(record,)` 元组；记录形状 `[B,R,T]`。使用 `result[-1]` 取出；不返回末态或照明。
 :rtype: tuple[torch.Tensor]
 ```
@@ -841,7 +850,7 @@ python compile_all.py --arch 80
 
 原生 full 保存每个网格和内部时间步的速度及反射率梯度所需数据。boundary 保存压力条带、C-PML 检查点及最终压力场。Torch checkpoint 重算整段状态，不是原生边界重建。
 
-保留计算图时支持重复一阶反传，覆盖独立 `v`、`rx`、`rz` 和震源幅值，包括源点速度缩放及完整复制扩边转置。几何与规划输入不求导。不支持 MPS、AMP/autocast、CUDA graphs、原生 checkpoint、Torch boundary、VRR3D 或高阶 AD。`starwave.vrr_reference` 是显式选择的 CPU/CUDA float32/64 full 历史参考入口，无 backend/execution/checkpoint/compile 选择参数，也不是失败回退。
+保留计算图时支持重复一阶反传，覆盖独立 `v`、`rx`、`rz` 和震源幅值，包括源点速度缩放及完整复制扩边转置。几何与规划输入不求导。不支持 MPS、AMP/autocast、CUDA graphs、原生 checkpoint、Torch boundary 或高阶 AD。新增 [VRR3D](#vrr3d) 有独立三维契约。`starwave.vrr_reference` 是显式选择的 CPU/CUDA float32/64 full 历史参考入口，无 backend/execution/checkpoint/compile 选择参数，也不是失败回退。
 
 (vrr-physics)=
 ### 模型、震源与时间约定
@@ -904,6 +913,69 @@ assert all(x.grad is not None and torch.isfinite(x.grad).all()
 物理参数化依据 [Whitmore 等，EAGE 2020](https://doi.org/10.3997/2214-4609.202010332)。张量顶部约定依据 [SWEEP dev](https://github.com/DeepWave-KAUST/sweep/tree/32235f796ffa5b272ca81b9016f8cc85e25ecdf1) 提交 `32235f796ffa5b272ca81b9016f8cc85e25ecdf1`；原生 VRR CUDA 步进/VJP 与边界重建为独立实现，不是上游 CUDA 移植。
 
 经审阅源码记录了用户提供的 RTX 4060 Laptop 与 A30 数值报告，包含原生 full/boundary 和输入梯度；CPU/Inductor、主机加载、实际 GPU、多卡、长程 FWI 与性能属于不同证据类别。本次文档构建不重跑或认证这些 GPU 结果，也不将结果转移为 7.1.0 wheel 或任意硬件/物理条件的保证。一次一阶反传不代表 Born/LSRTM 或 Hessian API。
+
+(vrr3d)=
+## VRR3D Function
+
+三维模型采用 `[x,y,z]`、间距 `[dx,dy,dz]`；`v,rx,ry,rz` 四场同形。炮检坐标 `[B,S,3]`、`[B,R,3]`。该接口为三维声压传播，并非三维 `vrz`：后者仍只支持二维模型。反射率为带符号逆长度场；独立场不一定能积分为标量阻抗。
+
+原生 CPU（float32/64）和 CUDA（float32）支持 full/boundary；Torch CPU/CUDA（float32/64）支持 full/checkpoint。正 PML 宽度须相等；六面零宽使用固定为零的外部网格，不等于物理边缘压力释放。支持一阶物性及震源梯度；无自动后端回退或高阶 AD。
+
+三维 `model_gradient_sampling_interval=k` 按**输入**采样点计，记录长度须能被 k 整除。CFL 比率为 r 时，物性相关每 k*r 个内部步采样并乘 k*r 权重；k*r>1 即为时间积分近似，包括 k=1 但仍存在 CFL 子步。正演、震源梯度及源项对速度的直接梯度仍逐内部步计算。二维要求 k=1。
+
+```{py:function} starwave.vrr3d(v, grid_spacing, dt, *, rx, ry, rz, source_amplitudes, source_locations, receiver_locations, accuracy=8, pml_freq=25.0, pml_width=20, boundary_buffer=5, memory='boundary', max_vel=None, freq_taper_frac=0.0, time_pad_frac=0.0, time_taper=False, backend='cuda', execution='eager', checkpoint_interval=None, compile_steps=1, model_gradient_sampling_interval=1)
+
+:param v: **必填.** 正三维速度 [x,y,z]，m/s。
+:param grid_spacing: **必填.** 正标量或按模型轴序排列的网格间距，m。
+:param dt: **必填.** 输入采样间隔，s。
+:param rx: **必填.** x 方向带符号反射率，1/m；形状与三维速度场相同。
+:param ry: **必填.** y 方向带符号反射率，与三维 v 同形，1/m。
+:param rz: **必填.** z 方向带符号反射率，1/m；形状与三维速度场相同。
+:param source_amplitudes: **必填.** 震源张量 [shot,source,time]；使用对应方程的源项单位。
+:param source_locations: **必填.** 原物理网格中的整数炮点坐标，[shot,source,D]。
+:param receiver_locations: **必填.** 原物理网格中的整数检波点坐标，[shot,receiver,D]。
+:param accuracy: **默认 `8`.** 空间差分阶数 2/4/6/8。
+:param pml_freq: **默认 `25.0`.** 正 PML 参考频率，Hz。
+:param pml_width: **默认 `20`.** 按模型轴序的 PML 网格宽度；详见下方边界约定。
+:param boundary_buffer: **默认 `5`.** 边界重构缓冲区网格数。
+:param memory: **默认 `'boundary'`.** 历史存储模式，见下方后端约定。
+:param max_vel: **默认 `None`.** 固定覆盖速度上界；见相应方程稳定性规定。
+:param freq_taper_frac: **默认 `0.0`.** 时间重采样频率窗比例。
+:param time_pad_frac: **默认 `0.0`.** 时间重采样补零比例。
+:param time_taper: **默认 `False`.** 可选时间重采样窗。
+:param backend: **默认 `'cuda'`.** 显式后端选择；不自动回退。
+:param execution: **默认 `'eager'`.** Torch eager/compile；原生仅 eager。
+:param checkpoint_interval: **默认 `None`.** 可选正整数重放段长度，仅 checkpoint 存储。
+:param compile_steps: **默认 `1`.** 编译块内部时间步数，正整数；原生仅接受 1。
+:param model_gradient_sampling_interval: **默认 `1`.** 输入采样间隔 k，正整数；三维 VRR 要求 nt 能被 k 整除。
+:returns: 单元素 `(records,)`，形状 `[B,R,T]`。
+```
+
+```{py:function} starwave.vrr3d_reference(v, grid_spacing, dt, **kwargs)
+
+:param v: **必填.** 正三维速度 [x,y,z]，m/s。
+:param grid_spacing: **必填.** 正标量或按模型轴序排列的网格间距，m。
+:param dt: **必填.** 输入采样间隔，s。
+:returns: 显式 Torch full 历史参考；kwargs 转发三维参数。
+```
+
+```python
+import torch
+import starwave
+v = torch.full((12, 12, 12), 1800.0, dtype=torch.float64, requires_grad=True)
+rx, ry, rz = (torch.zeros_like(v, requires_grad=True) for _ in range(3))
+source = torch.zeros((1, 1, 20), dtype=v.dtype)
+source[..., 2] = 1.0
+src = torch.tensor([[[6, 6, 5]]])
+rec = torch.tensor([[[5, 6, 5], [7, 6, 5]]])
+records, = starwave.vrr3d(v, (10., 10., 10.), .0005, rx=rx, ry=ry, rz=rz,
+    source_amplitudes=source, source_locations=src, receiver_locations=rec,
+    accuracy=2, pml_width=4, backend="torch", memory="full",
+    model_gradient_sampling_interval=1)
+records.square().mean().backward()
+```
+
+见 [VRR3D 发布源码接口](https://github.com/StarrMoonn/StarWave/blob/6fc1638c9e1199391fb5f8f76218c799dca850d3/docs/reference/VRR3D.md)。
 
 (vti)=
 ## VTI Function
@@ -1012,7 +1084,7 @@ stress_h, velocity_z = starwave.vti(
 (vti-notes)=
 ### 注意事项
 
-- 原生 CPU/CUDA FP32 支持 full/boundary；原生 CUDA 要求默认 stream，且每次 forward 只支持一次一阶 backward；原生 CPU 支持保留计算图的一阶 backward。源梯度、高阶导数、AMP、CUDA graphs、自定义 stream、公开初始/最终状态不在支持范围。
+- 原生 CPU/CUDA FP32 支持 full/boundary；原生 CUDA 在当前 PyTorch stream 上执行，且每次 forward 只支持一次一阶 backward；原生 CPU 支持保留计算图的一阶 backward。源梯度、高阶导数、AMP、CUDA graphs、公开初始/最终状态不在支持范围。
 - 时间 CFL 子步不能弥补空间采样不足；空间分辨率警告是诊断，不是精度或稳定性证书。
 - DataParallel 应把完整模型放入 Module，只拆分炮维采集；参见[多卡入门](inversion/dataparallel.md)。
 - 接口检查不重跑数值或性能验收；分后端证据与未测硬件范围见[源码验证报告](https://github.com/StarrMoonn/StarWave/blob/7145b5306af11615eb50c28a9ef64bb991a0bd97/docs/development/VTI_CPU_TORCH_SAMPLING_20261028.md)，不作任意 GPU 或长程收敛保证。
@@ -1339,7 +1411,7 @@ for value in (vp, epsilon, delta, theta, source):
 :type storage_compression: `bool`
 :param memory: **默认 `'full'`。** StarWave 的仅关键字扩展。`"full"` 保存体积历史；`"boundary"` 使用 CUDA 边界存储与重构。二者支持二维/三维及 2/4/6/8 阶；限制见下方，未支持组合不会自动退回 full。 Torch 另支持 checkpoint，仅通过 backend="torch"；不支持 Torch boundary。
 :type memory: `Literal['full', 'boundary', 'checkpoint']`
-:param backend: **默认 `None`；仅关键字参数。** None 保留原生行为，不自动选择 Torch；`'cuda'` 显式要求 CUDA 模型；`'torch'` 使用 CPU/CUDA 张量正演和 autograd。设备取自输入，不自动移动模型；不接受 `'cpu'` 或 MPS。scalar/VRZ/VTI 的 Torch 路径须显式选择 full/checkpoint。
+:param backend: **默认 `None`；仅关键字参数。** None 按模型设备选择原生 CPU/CUDA；`'native_cpu'` 显式要求 CPU 模型；`'cuda'` 显式要求 CUDA 模型；`'torch'` 使用 CPU/CUDA 张量正演和 autograd。设备取自输入，不自动移动模型；不接受 `'cpu'` 或 MPS。scalar/VRZ/VTI 的 Torch 路径须显式选择 full/checkpoint。
 :type backend: `str | None`
 :param execution: **默认 `'eager'`；仅关键字参数。** Torch 可选 `'eager'` 或 `'compile'`；compile 使用 PyTorch Inductor/AOTAutograd，失败不回退 eager。原生仅接受 eager。
 :type execution: `str`
@@ -1362,7 +1434,7 @@ for value in (vp, epsilon, delta, theta, source):
 
 源 y/x（以及三维 z）是力密度，源 p 是压力变化率；接收 y/x/z 是速度，接收 p 是法向应力负平均。名义上压力对应 `t*dt`、速度对应 `(t-0.5)*dt`。内部 CFL 细分时使用内部半步与 FFT 重采样，不额外提供半步重新对齐操作；不要把 scalar 的 forcing 或记录时钟直接套用在这里。
 
-顶面为零时，第一模型轴为深度轴。改进真空准备将第 0 行 lambda、mu 和 buoyancy 替换为固定零，不修改调用者张量；这些材料在该行的梯度为零。第 1 行为首个固体应力行，法向速度界面的 buoyancy 采用真空/固体平均。交错界面的法向体力源仍允许，真空行压力源被拒绝。这不是把首个固体行所有牵引同点钳零，也不支持任意地形。顶面为零要求第 0 行以下 buoyancy 为正，并拒绝 `survey_pad`、`origin` 及所有已给初始场。原生 CUDA full/boundary、原生 CPU full 和 Torch full/checkpoint 各自的限制仍适用。全正 PML 沿用原路径，包括调用者自行给出的真空材料；源/接收下标不额外平移。
+顶面为零时，第一模型轴为深度轴。改进真空准备将第 0 行 lambda、mu 和 buoyancy 替换为固定零，不修改调用者张量；这些材料在该行的梯度为零。第 1 行为首个固体应力行，法向速度界面的 buoyancy 采用真空/固体平均。交错界面的法向体力源仍允许，真空行压力源被拒绝。这不是把首个固体行所有牵引同点钳零，也不支持任意地形。顶面为零要求第 0 行以下 buoyancy 为正，并拒绝 `survey_pad`、`origin` 及所有已给初始场。原生 CPU/CUDA full/boundary 和 Torch full/checkpoint 各自的限制仍适用。全正 PML 沿用原路径，包括调用者自行给出的真空材料；源/接收下标不额外平移。
 
 (elastic-returns)=
 ### 完整返回顺序
@@ -1396,7 +1468,7 @@ for value in (vp, epsilon, delta, theta, source):
 
 - `memory="full"` 是默认值，二维/三维支持 CPU/CUDA、float32/float64。原生 `storage_mode="device"` 在当前设备保存历史；CUDA 下 `"cpu"` 使用主机存储，CPU 模型下会归一为 device；`"disk"` 使用 storage_path。`storage_compression=True` 是有损压缩。
 - `storage_mode="none"` 会关闭传播历史对材料梯度的贡献，不能用于完整材料梯度反演；力源的材料缩放链仍可能产生部分梯度。存在可训练材料时会提示，源/初始状态梯度是另一条路径。
-- `memory="boundary"` 是 StarWave 扩展：仅 CUDA，要求 `python_backend=False`、`storage_mode="device"`、`storage_compression=False`。裁剪后每个物理维度须大于 accuracy；请求 buoyancy 梯度时，有效交错 buoyancy 不能为零（顶面为零准备中固定的顶部真空切向槽位除外）。无 CPU/offload/压缩或自动 full 回退。内存/速度收益随域形状、PML 与采样而变。
+- `memory="boundary"` 是 StarWave 扩展：原生 CPU/CUDA，要求 `python_backend=False`、`storage_mode="device"`、`storage_compression=False`。裁剪后每个物理维度须大于 accuracy；请求 buoyancy 梯度时，有效交错 buoyancy 不能为零（顶面为零准备中固定的顶部真空切向槽位除外）。无 offload/压缩或自动 full 回退。内存/速度收益随域形状、PML 与采样而变。
 - 需要材料梯度时，间隔必须整除 user_nt，否则有效间隔为 1。原生步幅是 CFL 子步比乘有效间隔；正演仍推进全部时间步。
 - 普通反传释放 autograd 保存的张量历史；保留计算图可延长历史寿命。disk 临时文件随相应输出/loss 图释放；日志只保留 detached 数值，仍需反传的文件不要提前删除。
 
@@ -1481,6 +1553,65 @@ assert vs.grad is not None
 ```
 
 正向代数为 `lamb=(vp**2-2*vs**2)*rho`、`mu=vs**2*rho`、`buoyancy=rho/(rho**2+eps)`。逆向先取 `vs=sqrt(mu*buoyancy)`，再取 `vp=sqrt(lamb*buoyancy+2*vs**2)` 与 `rho=buoyancy/(buoyancy**2+eps)`。eps 使往返通常近似而非精确；负速度符号经平方丢失。支持 PyTorch 广播但不会校验/修复物理符号、裁剪开方输入、detach 或修改输入；传播器仍要求一致的空间形状。
+
+(elastic-tti)=
+## Elastic TTI Function
+
+二维全弹性 P–SV，采用 `[x,z]`，区别于拟声学 TTI。六可训练场 `vp,vs,rho,epsilon,delta,theta`；要求 `vp>vs>0`、正密度、正 Thomsen 根号项与正定面内刚度。不支持流体网格、三维或 SH。法向应力位于节点，速度位于相应半格，剪应力位于双半格。震源为各向同性应力率；压力为法向应力和的一半取负。
+
+原生 CPU/CUDA 与 Torch 均支持 full/boundary（默认），**不支持 checkpoint**。原生 eager；Torch eager/compile。`accuracy=2/4/6/8`，`coupling_order=2/4`，平滑内部空间阶数受 min(accuracy,coupling_order) 限制，时间二阶。平顶自由表面当前要求 accuracy=2、coupling_order=2。旧 `grid`、`checkpoint_interval` 参数不再公开。
+
+```{py:function} starwave.elastic_tti(vp, vs, rho, epsilon, delta, theta, grid_spacing, dt, *, source_amplitudes, source_locations, receiver_locations, accuracy=4, coupling_order=2, pml_freq=25.0, pml_width=20, boundary_buffer=5, memory='boundary', max_vel=None, backend=None, execution='eager', compile_steps=1, receiver_component='pressure', return_wavefield=False, free_surface=False, freq_taper_frac=0.0, time_pad_frac=0.0, time_taper=False)
+
+:param vp: **必填.** 参考相速度 Vp，m/s；可训练。
+:param vs: **必填.** 正横波速度，m/s，严格小于 Vp。
+:param rho: **必填.** 正密度，kg/m³。
+:param epsilon: **必填.** Thomsen epsilon，无量纲。
+:param delta: **必填.** Thomsen delta，无量纲。
+:param theta: **必填.** 倾角，弧度，从 +z 指向 +x。
+:param grid_spacing: **必填.** 正标量或按模型轴序排列的网格间距，m。
+:param dt: **必填.** 输入采样间隔，s。
+:param source_amplitudes: **必填.** 震源张量 [shot,source,time]；使用对应方程的源项单位。
+:param source_locations: **必填.** 原物理网格中的整数炮点坐标，[shot,source,D]。
+:param receiver_locations: **必填.** 原物理网格中的整数检波点坐标，[shot,receiver,D]。
+:param accuracy: **默认 `4`.** 空间差分阶数 2/4/6/8。
+:param coupling_order: **默认 `2`.** 本构插值阶数 2 或 4，独立于 accuracy。
+:param pml_freq: **默认 `25.0`.** 正 PML 参考频率，Hz。
+:param pml_width: **默认 `20`.** 非负标量 PML 网格宽度；平坦自由表面须使用 free_surface=True，不接受各面宽度列表中的零值作为替代。
+:param boundary_buffer: **默认 `5`.** 边界重构缓冲区网格数。
+:param memory: **默认 `'boundary'`.** 历史存储模式，见下方后端约定。
+:param max_vel: **默认 `None`.** 固定覆盖速度上界；见相应方程稳定性规定。
+:param backend: **默认 `None`.** 显式后端选择；不自动回退。
+:param execution: **默认 `'eager'`.** Torch eager/compile；原生仅 eager。
+:param compile_steps: **默认 `1`.** 编译块内部时间步数，正整数；原生仅接受 1。
+:param receiver_component: **默认 `'pressure'`.** vx、vz、sxx、szz、sxz 或 pressure。
+:param return_wavefield: **默认 `False`.** 为 True 时先返回最终物理波场 [5,shot,x,z]。
+:param free_surface: **默认 `False`.** 平面自由表面；当前限 accuracy=2、coupling_order=2。
+:param freq_taper_frac: **默认 `0.0`.** 时间重采样频率窗比例。
+:param time_pad_frac: **默认 `0.0`.** 时间重采样补零比例。
+:param time_taper: **默认 `False`.** 可选时间重采样窗。
+:returns: `(records,)`；return_wavefield=True 时返回 `(terminal_wavefield, records)`。
+```
+
+```python
+import torch
+import starwave
+vp = torch.full((24, 24), 2500., dtype=torch.float64, requires_grad=True)
+vs = torch.full_like(vp, 1200.)
+rho = torch.full_like(vp, 2000.)
+epsilon, delta, theta = (torch.zeros_like(vp) for _ in range(3))
+s = torch.zeros((1, 1, 20), dtype=vp.dtype)
+s[..., 2] = 1.0
+src = torch.tensor([[[12, 10]]])
+rec = torch.tensor([[[12, 10], [13, 10]]])
+records, = starwave.elastic_tti(vp, vs, rho, epsilon, delta, theta,
+    (10., 10.), .0002, source_amplitudes=s, source_locations=src,
+    receiver_locations=rec, accuracy=2, coupling_order=2, pml_width=4,
+    max_vel=None, backend="torch", memory="full")
+records.square().mean().backward()
+```
+
+见 [Elastic TTI 发布源码接口](https://github.com/StarrMoonn/StarWave/blob/6fc1638c9e1199391fb5f8f76218c799dca850d3/docs/reference/ELASTIC_TTI_API.md)。
 
 (elastic-vrr-api)=
 ## 弹性波 VRR 函数
@@ -1583,7 +1714,7 @@ V21 新增接口，按授权 dev 源码 `ecec2876d450a2327a26114a7bb7035e38d81ac
 
 `starwave.visco_gsls` 为当前黏声学入口；单机制兼容显式使用 `mode="sls_compat", n_mechanisms=1`。独立 SLS API 已移除。发布渠道见[文档状态](status.md)与[安装](installation.md)。
 
-支持固定空间变密度、float32/float64、Vp/Q/source/provider 参数一阶梯度。原生 CPU/CUDA 支持 full/checkpoint；显式 Torch 支持 full/checkpoint 与 eager/compile。所有主传播入口均新增执行选项，原生默认行为保持；详见 [PyTorch 后端](pytorch-backend.md)。
+支持空间变密度、float32/float64、Vp/Q/rho/source/provider 参数一阶梯度。原生 CPU/CUDA 支持 full/checkpoint；显式 Torch 支持 full/checkpoint 与 eager/compile。所有主传播入口均新增执行选项，原生默认行为保持；详见 [PyTorch 后端](pytorch-backend.md)。
 
 ```{py:function} starwave.visco_gsls(vp: torch.Tensor, q: torch.Tensor, rho: torch.Tensor, grid_spacing: float | int | list[float] | tuple[float, float], dt: float | int, *, source_amplitudes: torch.Tensor, source_locations: torch.Tensor, receiver_locations: torch.Tensor, f_ref: float | int, accuracy: int=4, pml_width: int | list[int] | tuple[int, int]=20, memory: str='full', max_vel: float | int | None=None, backend: str='cuda', mode: str='hao1', frequency_band: tuple[float, float] | list[float] | None=None, n_mechanisms: int | None=None, fit_tolerance: float | int | None=0.05, strict: bool=False, material_model: Callable | None=None, checkpoint_interval: int | None=None, execution: str='eager', compile_steps: int=1) -> tuple[torch.Tensor]
 
@@ -1591,7 +1722,7 @@ V21 新增接口，按授权 dev 源码 `ecec2876d450a2327a26114a7bb7035e38d81ac
 :type vp: `torch.Tensor`
 :param q: **必填；位置或关键字。** 与 Vp 同形状/dtype/device，正有限或 +inf。Hao1 为名义 Q0，要求 Q0>S，不能称为精确 Qref；band_fit 为频带拟合目标；sls_compat 为参考频率精确模量 Q。可求导。
 :type q: `torch.Tensor`
-:param rho: **必填；位置或关键字。** 与模型匹配，正有限 kg/m³，倒数须可表示。支持空间变化，但 `requires_grad=True` 拒绝。
+:param rho: **必填；位置或关键字。** 与模型匹配，正有限 kg/m³，倒数须可表示；支持空间变化及一阶密度梯度。
 :type rho: `torch.Tensor`
 :param grid_spacing: **必填；位置或关键字参数。** 正标量或逐轴间距，单位 m。`[z,x]` 为 `(dz,dx)`，`[x,z]` 为 `(dx,dz)`。
 :type grid_spacing: `float | int | list[float] | tuple[float, float]`
@@ -1653,9 +1784,9 @@ starwave.visco_gsls(vp, q, rho, grid_spacing, dt, *, source_amplitudes,
 <!-- api-doc:visco_gsls:parameters:start -->
 | Parameter / 参数 | Calling kind | Default when omitted | Type, shape and units | Purpose and behavior | Allowed values, rejections and limits |
 |---|---|---|---|---|---|
-| `vp` | `positional-or-keyword` | `required` | Tensor [nz,nx]; m/s | Reference phase speed / 参考相速度 | `[nz,nx]` float32/float64 正有限张量，两个维度均至少 2；单位 m/s，严格为 `f_ref` 处相速度，可求导。 |
-| `q` | `positional-or-keyword` | `required` | Tensor [nz,nx]; dimensionless | Mode-specific Q / 按模式定义的 Q | 与 Vp 同形状/dtype/device，正有限或 +inf。Hao1 为名义 Q0，要求 Q0>S，不能称为精确 Qref；band_fit 为频带拟合目标；sls_compat 为参考频率精确模量 Q。可求导。 |
-| `rho` | `positional-or-keyword` | `required` | Tensor [nz,nx]; kg/m³ | Fixed density / 固定密度 | 与模型匹配，正有限 kg/m³，倒数须可表示。支持空间变化，但 `requires_grad=True` 拒绝。 |
+| `vp` | `positional-or-keyword` | `required` | Tensor [n0,n1]; m/s | Reference phase speed / 参考相速度 | `[nz,nx]` float32/float64 正有限张量，两个维度均至少 2；单位 m/s，严格为 `f_ref` 处相速度，可求导。 |
+| `q` | `positional-or-keyword` | `required` | Tensor [n0,n1]; dimensionless | Mode-specific Q / 按模式定义的 Q | 与 Vp 同形状/dtype/device，正有限或 +inf。Hao1 为名义 Q0，要求 Q0>S，不能称为精确 Qref；band_fit 为频带拟合目标；sls_compat 为参考频率精确模量 Q。可求导。 |
+| `rho` | `positional-or-keyword` | `required` | Tensor [n0,n1]; kg/m³ | Density / 密度 | 与模型匹配，正有限 kg/m³，倒数须可表示；支持空间变化及一阶密度梯度。 |
 | `grid_spacing` | `positional-or-keyword` | `required` | real or pair; m | Grid spacing / 网格间距 | 正有限标量或 `(dz,dx)` tuple/list，单位 m。 |
 | `dt` | `positional-or-keyword` | `required` | real; s | Fixed time step / 固定时间步 | 正有限秒；必须满足含未松弛速度和密度对比的保守 CFL 界，不自动重采样或子步进。 |
 | `source_amplitudes` | `keyword-only` | `required` | Tensor [B,S,T]; Pa/m² | Second-order forcing / 二阶 forcing | 与模型匹配的有限 `[B,S,T]` 张量，各维非空；单位 Pa/m²，二阶 forcing，可求导。 |
@@ -1698,7 +1829,7 @@ Hao1 和 band_fit 默认在稠密采样频率上检查相对 inverse-Q 误差，
 (visco-gsls-physics)=
 ### 源、坐标、采样与输入域
 
-模型可按 `[z,x]` 或 `[x,z]` 排列，两维至少 2；三个模型及源的 dtype/device 必须一致。支持 CPU/CUDA、float32/64 strided 张量和非连续视图，连续化保留 autograd 链；不隐式转换模型/源的 dtype 或设备。rho 必须固定、正有限且倒数可表示。只有 Q 可含 +inf。
+模型可按 `[z,x]` 或 `[x,z]` 排列，两维至少 2；三个模型及源的 dtype/device 必须一致。支持 CPU/CUDA、float32/64 strided 张量和非连续视图，连续化保留 autograd 链；不隐式转换模型/源的 dtype 或设备。rho 必须正有限且倒数可表示，可参与一阶梯度计算。只有 Q 可含 +inf。
 
 几何必须完整提供 `[B,S,2]` 和 `[B,R,2]`，按未扩边原域模型轴序的整数网格坐标索引，不接受省略源维度的简写或域外点。坐标会复制到模型设备并转换为 int64。重合源相加，重复接收点重复记录，其反传余切量累加。B、S、R、T 均至少 1。
 
@@ -1709,12 +1840,15 @@ Hao1 和 band_fit 默认在稠密采样频率上检查相对 inverse-Q 误差，
 (visco-gsls-gradients)=
 ### 梯度、扩边与 PML
 
-- Vp、Q、源及 provider 闭包参数可分别或同时训练；只承诺一阶传播梯度。密度、几何、dt、间距、FD 与 CPML 设置固定。
+- Vp、Q、rho、源及 provider 闭包参数可分别或同时训练；只承诺一阶传播梯度。几何、dt、间距、FD 与 CPML 设置固定。
 - replicate 扩边形成 `[nz+top+bottom,nx+left+right]` 域；正 `(z,x)` 二元组使各轴对面宽度对称，顶面为零则不扩展顶部 PML。完整转置将扩边敏感度累加回原始边缘与角点，不以 crop-backward 替代。源处 c_rel2 的模型依赖也保留在梯度链中。
-- 低端深度面为零（如 `[z,x]` 的 `[0,bottom,left,right]`） 施加 `p(z=0)=0`：压力采用奇延拓，垂直面场采用偶延拓，散度为梯度的精确负转置。松弛与 CPML 状态使用同一配对。源必须 z>=1，表面压力接收值为零；固定 rho 下所有材料模式仍可用。拒绝其它零面/无 PML 请求。CPML 阻尼、alpha 和速度包络仍为固定数值设置，不引入耗散边界重构。
+- 低端深度面为零（如 `[z,x]` 的 `[0,bottom,left,right]`） 施加 `p(z=0)=0`：压力采用奇延拓，垂直面场采用偶延拓，散度为梯度的精确负转置。松弛与 CPML 状态使用同一配对。源必须 z>=1，表面压力接收值为零；所有材料模式均可用。拒绝其它零面/无 PML 请求。CPML 阻尼、alpha 和速度包络仍为固定数值设置，不引入耗散边界重构。
 - 开启梯度、PML 非零且 Vp/Q 或任意物性输出可训练时（含 provider 闭包参数），须给显式固定 max_vel，覆盖 `sqrt(c_rel2*(1+strength.sum(0)))`，不能仅覆盖 Vp。训练迭代及配对有限差分共用同一包络。
 - 仅正演或仅源求导时可用 max_vel=None，自动上界与 autograd 分离；显式上界过小会报错。
 - 每次 forward 拥有独立状态/历史。loss、归一化、mask、批次与优化器由调用者管理。不隐式截断参数、缩炮、修改 dt 或替换 NaN；非法系数、非有限输入/接收余切量直接报错。
+
+
+**密度梯度（v10.4.0）。** rho 可训练时，原生 full 增加与 Q 路径共享的节点散度和两个校正面导数；固定 rho 时跳过这些历史和相关项。在本源项定义下，统一缩放全部密度不改变压力，因此独立密度反演需要参考尺度或其他信息。下述固定 Q 预拟合也可用于常规 GSLS。
 
 (visco-gsls-stability)=
 ### 时间步检查
@@ -1766,7 +1900,7 @@ nz, nx, nt = 12, 16, 80
 vp = torch.full((nz, nx), 1800.0, dtype=dtype, requires_grad=True)
 q = torch.full((nz, nx), 40.0, dtype=dtype, requires_grad=True)
 depth = torch.linspace(0.0, 1.0, nz, dtype=dtype)
-rho = (1800.0 + 200.0 * depth[:, None]).expand(nz, nx).contiguous()
+rho = (1800.0 + 200.0 * depth[:, None]).expand(nz, nx).contiguous().requires_grad_()
 dt = 0.0005
 t = torch.arange(nt, dtype=dtype) * dt
 a = torch.pi * 18.0 * (t - 0.02)
@@ -1790,7 +1924,7 @@ assert records.shape == (1, 3, nt)
 assert torch.isfinite(records).all()
 assert torch.count_nonzero(records[..., 0]) == 0
 records.square().mean().backward()
-for grad in (vp.grad, q.grad, source.grad):
+for grad in (vp.grad, q.grad, rho.grad, source.grad):
     assert grad is not None and torch.isfinite(grad).all()
 assert torch.count_nonzero(source.grad[..., -1]) == 0
 ```
@@ -1941,9 +2075,9 @@ starwave.prepare_visco_gsls(backend="cuda", device="cuda:0")
 # V19 的 core/elastic/GSLS/Born/VRR；按实际目标 SM 修改 80。
 python compile_all.py --arch 80
 # GSLS CUDA only:
-python compile_visco_gsls.py --arch 80
+python compile_all.py --backend cuda --equation visco_gsls --arch 80
 # Separate native CPU library:
-python compile_visco_gsls.py --backend cpu
+python compile_all.py --backend cpu --equation visco_gsls
 ```
 
 V19 compile_all 统一构建 core、elastic、GSLS、Born 与 VRR，各模块使用配套原生库。导入前统一配置构建路径，重编译后重启 Python；editable 注册与显式编译是两步。
@@ -1955,18 +2089,131 @@ CUDA 数值、实际多卡、长 FWI 和性能均须在目标设备单独验证�
 (visco-gsls-references)=
 ### 范围与参考
 
-不支持 3D、rho 梯度、PML/dt 训练、boundary 重建、初始状态输入、终态返回、任意面自由表面/地形、压缩、照明、AMP、CUDA graphs 或受支持的高阶传播梯度。Torch 图的偶然高阶行为不构成契约。
+不支持 3D、PML/dt 训练、boundary 重建、初始状态输入、终态返回、任意面自由表面/地形、压缩、照明、AMP、CUDA graphs 或受支持的高阶传播梯度。Torch 图的偶然高阶行为不构成契约。
 
 - Hao & Greenhalgh (2021), “Nearly constant Q models of the generalized standard linear solid type and the corresponding wave equations”, GEOPHYSICS 86(4), T239–T260. [DOI](https://doi.org/10.1190/geo2020-0548.1).
 
 论文描述物理模型；本 API 的负源、参考相速度归一化、离散采样、PML、扩边与伴随遵循本页契约，不声称与其他实现逐位相同。常规目标函数组织见[反演](inversion/fwi.md)。历史 SLS 实验不是当前 GSLS 的运行证据。
 
+(gsls-vr)=
+## GSLS VRR / VRZ Functions
+
+v10.4.0 的二维 CUDA 黏声成像接口共享 GSLS 记忆变量传播，分别采用独立反射率或阻抗参数化。模型均为 `[x,z]`，Vp 为 `f_ref` 处参考相速度。VRR 默认 `sampling="edges"`，Rx/Rz 形状 `[nx-1,nz]`、`[nx,nz-1]`，单位 1/m，分别为相邻对数阻抗差的一半除以网格间距。`sampling="nodes"` 使用两幅同形数组并按梯形规则积分。VRZ 恰好输入独立正阻抗 Z 或固定正密度二者之一；固定密度时每次计算 Z=Vp*rho。VRZ 仅允许边采样。自由 Rx/Rz 不一定对应标量阻抗。与常规 GSLS 不同，VRZ 不独立优化密度张量。
+
+仅原生 CUDA float32/64；full/checkpoint，不支持 CPU/Torch 回退、boundary 重构、自定义物性回调、二阶反传或 CUDA Graph。沿用 GSLS 模式/时间/PML 约定，物性梯度要求固定未松弛速度上界。普通返回 `(records,)`；`return_vjp=True` 返回 `(records, pullback)`；反传接收同形有限余梯度，返回固定顺序：VRR `(dvp,dq,drx,drz,dsource)`；独立阻抗 VRZ `(dvp,dq,dZ,dsource)`；固定密度 VRZ `(dvp_at_fixed_density,dq,dsource)`。`vjp_inputs` 从确切参数名（`vp`、`q`、`source_amplitudes` 及对应独立反射率或阻抗名）中选非空子集，未选返回 None。固定密度 Vp 已含 Z 链式项。显式 VJP 无需波场 autograd 图。
+
+```{py:function} starwave.visco_gsls_vrr(vp, q, grid_spacing, dt, *, rx, rz, source_amplitudes, source_locations, receiver_locations, f_ref, accuracy=4, pml_width=20, memory='full', max_vel=None, backend='cuda', mode='hao1', frequency_band=None, n_mechanisms=None, fit_tolerance=0.05, strict=False, checkpoint_interval=None, sampling='edges', return_vjp=False, vjp_inputs=None, material_model=None)
+
+:param vp: **必填.** 参考相速度 Vp，m/s；可训练。
+:param q: **必填.** 正 Q 场；+inf 为无耗散。
+:param grid_spacing: **必填.** 正标量或按模型轴序排列的网格间距，m。
+:param dt: **必填.** 输入采样间隔，s。
+:param rx: **必填.** x 方向带符号反射率，1/m；形状由 edge/node 采样布局决定。
+:param rz: **必填.** z 方向带符号反射率，1/m；形状由 edge/node 采样布局决定。
+:param source_amplitudes: **必填.** 震源张量 [shot,source,time]；使用对应方程的源项单位。
+:param source_locations: **必填.** 原物理网格中的整数炮点坐标，[shot,source,D]。
+:param receiver_locations: **必填.** 原物理网格中的整数检波点坐标，[shot,receiver,D]。
+:param f_ref: **必填.** 参考相速度频率，Hz。
+:param accuracy: **默认 `4`.** 空间差分阶数 2/4/6/8。
+:param pml_width: **默认 `20`.** 按模型轴序的 PML 网格宽度；详见下方边界约定。
+:param memory: **默认 `'full'`.** 历史存储模式，见下方后端约定。
+:param max_vel: **默认 `None`.** 固定覆盖速度上界；见相应方程稳定性规定。
+:param backend: **默认 `'cuda'`.** 显式后端选择；不自动回退。
+:param mode: **默认 `'hao1'`.** hao1、band_fit 或 sls_compat；见 GSLS 模式表。
+:param frequency_band: **默认 `None`.** 根据模式指定设计或拟合频带，Hz。
+:param n_mechanisms: **默认 `None`.** 随模式选择的松弛机制数。
+:param fit_tolerance: **默认 `0.05`.** 相对逆 Q 拟合容差；固定物性预拟合严格校验。
+:param strict: **默认 `False`.** 拟合误差超过容差时由警告改为报错。
+:param checkpoint_interval: **默认 `None`.** 可选正整数重放段长度，仅 checkpoint 存储。
+:param sampling: **默认 `'edges'`.** edges（默认）或 nodes；见下方形状约定。
+:param return_vjp: **默认 `False`.** 返回记录与显式一阶反传函数，而非普通单元素元组。
+:param vjp_inputs: **默认 `None`.** return_vjp=True 时可选的非空、不重复梯度参数名序列。
+:param material_model: **默认 `None`.** prepare_fixed_band_fit 得到的固定 Q 预拟合对象；联合反演 Q 时省略。
+:returns: 记录元组，或上述记录与一阶反传函数。
+```
+
+```{py:function} starwave.visco_gsls_vrz(vp, q, grid_spacing, dt, *, impedance=None, density=None, return_vjp=False, vjp_inputs=None, **kwargs)
+
+:param vp: **必填.** 参考相速度 Vp，m/s；可训练。
+:param q: **必填.** 正 Q 场；+inf 为无耗散。
+:param grid_spacing: **必填.** 正标量或按模型轴序排列的网格间距，m。
+:param dt: **必填.** 输入采样间隔，s。
+:param impedance: **默认 `None`.** 正独立参考阻抗 Z；与 density 恰好选一。
+:param density: **默认 `None`.** 固定正密度，用于计算 Z=vp*density；与 impedance 恰好选一。
+:param return_vjp: **默认 `False`.** 返回记录与显式一阶反传函数，而非普通单元素元组。
+:param vjp_inputs: **默认 `None`.** return_vjp=True 时可选的非空、不重复梯度参数名序列。
+:returns: 记录元组，或上述记录与一阶反传函数。
+```
+
+```{py:function} starwave.gsls_reflectivity(impedance, grid_spacing)
+
+:param impedance: **必填.** 正 [nx,nz] 参考阻抗。
+:param grid_spacing: **必填.** 正标量或按模型轴序排列的网格间距，m。
+:returns: 正边 `(rx, rz)`；CPU/CUDA 张量变换。
+```
+
+(gsls-fixed-q)=
+### 固定 Q 预拟合与复用
+
+在批次及迭代循环外对未扩边固定 Q 预拟合一次。该对象可在 `visco_gsls`、`visco_gsls_vrr` 及 `visco_gsls_vrz` 复用；必须匹配 Q、模型轴序、PML 面宽、dtype/device、dt、参考频率、频带与机制数。预拟合时严格校验，每次调用仍标定当前 Vp 以保留速度梯度；无全局缓存。保持 Q.requires_grad=False；联合 Vp/Q 反演使用普通可微内置模式并省略 material_model。显式 VJP 的 vjp_inputs 不选 q。数值或物性设置变化后重新预拟合。
+
+```{py:function} starwave.visco_gsls_coefficients.prepare_fixed_band_fit(q, dt, f_ref, *, frequency_band, pml_width, n_mechanisms=3, fit_tolerance=0.05)
+
+:param q: **必填.** 正 Q 场；+inf 为无耗散。
+:param dt: **必填.** 输入采样间隔，s。
+:param f_ref: **必填.** 参考相速度频率，Hz。
+:param frequency_band: **必填.** 根据模式指定设计或拟合频带，Hz。
+:param pml_width: **必填.** 按模型轴序的 PML 网格宽度；详见下方边界约定。
+:param n_mechanisms: **默认 `3`.** 随模式选择的松弛机制数。
+:param fit_tolerance: **默认 `0.05`.** 相对逆 Q 拟合容差；固定物性预拟合严格校验。
+:returns: 可复用的固定物性提供对象。
+```
+
+```python
+import torch
+import starwave as sw
+from starwave.visco_gsls_coefficients import prepare_fixed_band_fit
+
+v = torch.full((65, 41), 2000., device="cuda")
+q = torch.full_like(v, 80.)
+rho = torch.full_like(v, 1900.)
+z = (v * rho).requires_grad_()
+v.requires_grad_()
+t = torch.arange(400, device=v.device) * .001
+a = (torch.pi * 12 * (t - .1)) ** 2
+options = dict(grid_spacing=(10., 10.), dt=.001, f_ref=12., accuracy=4,
+    source_amplitudes=((1-2*a)*torch.exp(-a))[None, None],
+    source_locations=torch.tensor([[[32, 5]]], device=v.device),
+    receiver_locations=torch.tensor([[[12, 5], [32, 5], [52, 5]]], device=v.device),
+    mode="band_fit", frequency_band=(1.5, 36.), n_mechanisms=4,
+    max_vel=3000., pml_width=10, memory="checkpoint",
+    checkpoint_interval=33, backend="cuda")
+material = prepare_fixed_band_fit(q, options["dt"], options["f_ref"],
+    frequency_band=options["frequency_band"], n_mechanisms=options["n_mechanisms"],
+    pml_width=options["pml_width"])
+# Reuse material outside each batch/epoch loop; update v and z independently.
+records, = sw.visco_gsls_vrz(v, q, impedance=z, material_model=material, **options)
+records.square().mean().backward()
+rx, rz = sw.gsls_reflectivity(z.detach(), options["grid_spacing"])
+with torch.no_grad():
+    d, pullback = sw.visco_gsls_vrr(v, q, rx=rx, rz=rz, material_model=material,
+        return_vjp=True, vjp_inputs=("vp", "rx", "rz"), **options)
+    gv, gq, grx, grz, gs = pullback(d)
+    assert gq is gs is None
+```
+
+见 [GSLS VRR/VRZ API](https://github.com/StarrMoonn/StarWave/blob/6fc1638c9e1199391fb5f8f76218c799dca850d3/docs/reference/GSLS_VRR_API.md) 和[常规 GSLS](https://github.com/StarrMoonn/StarWave/blob/6fc1638c9e1199391fb5f8f76218c799dca850d3/docs/reference/VISCO_GSLS_API_ZH.md)。
+
 (gpr)=
 ## Maxwell / GPR Function
 
-当前源码新增接口，独立于冻结 V19。两个入口共享输入检查及离散传播契约；下方完整列出 24 个参数，保持源码默认值不变。`C0` 表示真空光速。
+v10.4.0 仅公开 `starwave.maxwell`；旧 `starwave.gpr` Python 别名已移除，以下为当前完整签名。
 
-```{py:function} starwave.gpr(epsilon_r, sigma, grid_spacing, dt, source_amplitudes=None, source_locations=None, receiver_locations=None, *, nt=None, accuracy=2, pml_width=10, backend='torch', storage_mode='full', checkpoint_interval=20, initial_state=None, source_component='ez', receiver_component='ez', compile_steps=1, forward_callback=None, callback_frequency=1, callback_requires_grad=False, mu_r=1.0, pml_max_velocity=C0, model_gradient_sampling_interval=1, polarization=None)
+```{raw} html
+<span id="starwave.gpr"></span>
+```
+
+```{py:function} starwave.maxwell(epsilon_r, sigma, grid_spacing, dt, source_amplitudes=None, source_locations=None, receiver_locations=None, *, nt=None, accuracy=2, pml_width=10, backend='torch', storage_mode='full', checkpoint_interval=20, initial_state=None, source_component='ez', receiver_component='ez', compile_steps=1, forward_callback=None, callback_frequency=1, callback_requires_grad=False, mu_r=1.0, pml_max_velocity=C0, model_gradient_sampling_interval=1, polarization=None)
 
 传播采用体素材料与 Yee 交错网格的各向同性、无色散 Maxwell 场。这是张量/autograd 接口，不是 gprMax 的输入文件语言；GPR 约定不会改变地震算子的轴序或默认值。
 
@@ -2022,13 +2269,7 @@ CUDA 数值、实际多卡、长 FWI 和性能均须在目标设备单独验证�
 :rtype: `MaxwellResult`
 ```
 
-```{py:function} starwave.maxwell(epsilon_r, sigma, grid_spacing, dt, source_amplitudes=None, source_locations=None, receiver_locations=None, *, nt=None, accuracy=2, pml_width=10, backend='torch', storage_mode='full', checkpoint_interval=20, initial_state=None, source_component='ez', receiver_component='ez', compile_steps=1, forward_callback=None, callback_frequency=1, callback_requires_grad=False, mu_r=1.0, pml_max_velocity=C0, model_gradient_sampling_interval=1, polarization=None)
 
-电磁入口与 {py:func}`starwave.gpr` 的签名、默认值、单位、返回值及梯度范围完全相同。GPR 委托该实现传播；一次传播使用其中一个入口即可。
-
-:returns: 同上所述的 `MaxwellResult(state, receiver_amplitudes)`。
-:rtype: `MaxwellResult`
-```
 
 (gpr-materials)=
 ### 体素材料、轴序与 Yee 锚点
@@ -2096,7 +2337,7 @@ for polarization, shape, source_component, receiver_component in (
     def observe(state):
         callbacks.append((state.step, state.wavefield.square().mean()))
 
-    result = starwave.gpr(
+    result = starwave.maxwell(
         epsilon_r, sigma, grid_spacing=0.02, dt=1e-11,
         source_amplitudes=source, source_locations=src,
         receiver_locations=rec, accuracy=2, pml_width=1,
@@ -2130,7 +2371,7 @@ python compile_all.py --backend cpu --equation maxwell
 python compile_all.py --backend cuda --equation maxwell --arch 80,89
 ```
 
-`--equation gpr` 是 maxwell 的别名；默认 `--equation all` 会与地震组件一起编译 Maxwell。随后启动新的 Python/Jupyter 进程并正常 `import starwave`，也可在源码目录外导入。import 一次性绑定已编译库，无需手动 preload、注入 sys.path、源码哈希门控或自动编译/回退。纯 `torch` / `torch_compile` 无需 StarWave 原生编译；通过 `backend='torch_compile'` 与 compile_steps 显式选择张量编译，而不是地震接口的 execution='compile'。源码更改后，应重新编译并重启进程再调用原生后端。
+请使用 `--equation maxwell`（旧 `gpr` 别名已移除）；默认 `--equation all` 会与地震组件一起编译 Maxwell。随后启动新的 Python/Jupyter 进程并正常 `import starwave`，也可在源码目录外导入。import 一次性绑定已编译库，无需手动 preload、注入 sys.path、源码哈希门控或自动编译/回退。纯 `torch` / `torch_compile` 无需 StarWave 原生编译；通过 `backend='torch_compile'` 与 compile_steps 显式选择张量编译，而不是地震接口的 execution='compile'。源码更改后，应重新编译并重启进程再调用原生后端。
 
 (gpr-scope)=
 ### 范围与源码参考
@@ -2205,7 +2446,7 @@ prepared = starwave.prepare_native([0])  # Optional device validation.
 
 (other-exports)=
 ## 其它导出名称与范围
-StarWave V19 没有公开 `starwave.Scalar` 包装类；`starwave.ScalarBorn` 是上文独立介绍的 Born 模块。教程中的 Module wrapper 由教程定义；不能将其它库的类名直接用于 StarWave，也不能把 elastic 的状态、`nt` 或存储选项添加到 scalar/VRZ/VTI 调用中。
+StarWave v10.4.0 没有公开 `starwave.Scalar` 包装类；`starwave.ScalarBorn` 是上文独立介绍的 Born 模块。教程中的 Module wrapper 由教程定义；不能将其它库的类名直接用于 StarWave，也不能把 elastic 的状态、`nt` 或存储选项添加到 scalar/VRZ/VTI 调用中。
 
 (elastic-native-status)=
 ### starwave.elastic_native_status

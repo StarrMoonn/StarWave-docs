@@ -1,0 +1,61 @@
+{
+  "source_commit": "6fc1638c9e1199391fb5f8f76218c799dca850d3",
+  "release": "10.4.0",
+  "apis": {
+    "vrr": {
+      "source": "starwave/_vrr/api.py",
+      "function": "vrr",
+      "signature": "(v, grid_spacing, dt, *, rx, rz, source_amplitudes, source_locations, receiver_locations, accuracy=8, pml_freq=25.0, pml_width=20, boundary_buffer=5, memory='boundary', max_vel=None, freq_taper_frac=0.0, time_pad_frac=0.0, time_taper=False, backend='cuda', execution='eager', checkpoint_interval=None, compile_steps=1, ry=None, model_gradient_sampling_interval=1)"
+    },
+    "vrr_reference": {
+      "source": "starwave/_vrr/api.py",
+      "function": "vrr_reference",
+      "signature": "(v, grid_spacing, dt, *, rx, rz, source_amplitudes, source_locations, receiver_locations, accuracy=8, pml_freq=25.0, pml_width=20, boundary_buffer=5, memory='full', max_vel=None, freq_taper_frac=0.0, time_pad_frac=0.0, time_taper=False, ry=None, model_gradient_sampling_interval=1)"
+    },
+    "vrr3d": {
+      "source": "starwave/_vrr3d/api.py",
+      "function": "vrr3d",
+      "signature": "(v, grid_spacing, dt, *, rx, ry, rz, source_amplitudes, source_locations, receiver_locations, accuracy=8, pml_freq=25.0, pml_width=20, boundary_buffer=5, memory='boundary', max_vel=None, freq_taper_frac=0.0, time_pad_frac=0.0, time_taper=False, backend='cuda', execution='eager', checkpoint_interval=None, compile_steps=1, model_gradient_sampling_interval=1)"
+    },
+    "vrr3d_reference": {
+      "source": "starwave/_vrr3d/api.py",
+      "function": "vrr3d_reference",
+      "signature": "(v, grid_spacing, dt, **kwargs)"
+    },
+    "elastic_tti": {
+      "source": "starwave/elastic_tti.py",
+      "function": "elastic_tti",
+      "signature": "(vp, vs, rho, epsilon, delta, theta, grid_spacing, dt, *, source_amplitudes, source_locations, receiver_locations, accuracy=4, coupling_order=2, pml_freq=25.0, pml_width=20, boundary_buffer=5, memory='boundary', max_vel=None, backend=None, execution='eager', compile_steps=1, receiver_component='pressure', return_wavefield=False, free_surface=False, freq_taper_frac=0.0, time_pad_frac=0.0, time_taper=False)"
+    },
+    "visco_gsls_vrr": {
+      "source": "starwave/visco_gsls_vrr.py",
+      "function": "visco_gsls_vrr",
+      "signature": "(vp, q, grid_spacing, dt, *, rx, rz, source_amplitudes, source_locations, receiver_locations, f_ref, accuracy=4, pml_width=20, memory='full', max_vel=None, backend='cuda', mode='hao1', frequency_band=None, n_mechanisms=None, fit_tolerance=0.05, strict=False, checkpoint_interval=None, sampling='edges', return_vjp=False, vjp_inputs=None, material_model=None)"
+    },
+    "visco_gsls_vrz": {
+      "source": "starwave/visco_gsls_vrr.py",
+      "function": "visco_gsls_vrz",
+      "signature": "(vp, q, grid_spacing, dt, *, impedance=None, density=None, return_vjp=False, vjp_inputs=None, **kwargs)"
+    },
+    "gsls_reflectivity": {
+      "source": "starwave/_gsls_vr_space.py",
+      "function": "gsls_reflectivity",
+      "signature": "(impedance, grid_spacing)"
+    },
+    "visco_gsls_coefficients.prepare_fixed_band_fit": {
+      "source": "starwave/visco_gsls_coefficients.py",
+      "function": "prepare_fixed_band_fit",
+      "signature": "(q, dt, f_ref, *, frequency_band, pml_width, n_mechanisms=3, fit_tolerance=0.05)"
+    },
+    "maxwell": {
+      "source": "starwave/maxwell.py",
+      "function": "maxwell",
+      "signature": "(epsilon_r, sigma, grid_spacing, dt, source_amplitudes=None, source_locations=None, receiver_locations=None, *, nt=None, accuracy=2, pml_width=10, backend='torch', storage_mode='full', checkpoint_interval=20, initial_state=None, source_component='ez', receiver_component='ez', compile_steps=1, forward_callback=None, callback_frequency=1, callback_requires_grad=False, mu_r=1.0, pml_max_velocity=C0, model_gradient_sampling_interval=1, polarization=None)"
+    },
+    "visco_gsls": {
+      "source": "starwave/visco_gsls.py",
+      "function": "visco_gsls",
+      "signature": "(vp, q, rho, grid_spacing, dt, *, source_amplitudes, source_locations, receiver_locations, f_ref, accuracy=4, pml_width=20, memory='full', max_vel=None, backend='cuda', mode='hao1', frequency_band=None, n_mechanisms=None, fit_tolerance=0.05, strict=False, material_model=None, checkpoint_interval=None, execution='eager', compile_steps=1)"
+    }
+  }
+}
