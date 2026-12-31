@@ -773,7 +773,14 @@ def check_gsls_api(page, base, locale, output):
     main = page.locator('[role="main"] #visco-gsls')
     assert main.count() == 1
     assert main.evaluate("e => e.previousElementSibling.id") == 'elastic-vrr-api'
-    assert main.evaluate("e => e.nextElementSibling.id") == 'gpr'
+    assert main.evaluate("e => e.nextElementSibling.id") == 'gsls-vr'
+    gsls_vr = page.locator('[role="main"] #gsls-vr')
+    assert gsls_vr.count() == 1
+    assert gsls_vr.evaluate("e => e.nextElementSibling.id") == 'gpr'
+    for name in ('visco_gsls_vrr', 'visco_gsls_vrz', 'gsls_reflectivity',
+                 'visco_gsls_coefficients.prepare_fixed_band_fit'):
+        assert gsls_vr.locator('[id="starwave.' + name + '"]').count() == 1
+    assert gsls_vr.locator('#gsls-fixed-q').count() == 1
     gpr = page.locator('[role="main"] #gpr')
     assert gpr.count() == 1
     assert gpr.evaluate("e => e.nextElementSibling.id") == 'native-runtime'
